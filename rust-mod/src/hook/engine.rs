@@ -65,7 +65,7 @@ impl std::fmt::Display for HookError {
     }
 }
 
-/// Install an inline hook on a target function via Dobby.
+/// Install an inline hook on a target function via Daystrom's architecture-specific hook backend.
 ///
 /// Returns the original function pointer (trampoline) on success. The caller must cast it to the
 /// correct function type and store it for calling the original implementation.

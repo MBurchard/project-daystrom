@@ -35,10 +35,11 @@ mod user_profile;
 // ---- Trace mode (dev tool) ------------------------------------------------
 
 /// Set to `true` to activate trace/observation mode.
-/// When active, all hooks pass through to the original, no store interaction, no TOML.
+/// When active, PlayerPrefs hooks pass through to the original, and the user-profile hook does not update the profile
+/// store. Other feature hooks remain active.
 const TRACE_ENABLED: bool = false;
 
-/// Whether the mod is in trace/observation mode (no store, pure passthrough).
+/// Whether PlayerPrefs and user-profile observation should avoid profile-store interaction.
 pub fn is_trace_only() -> bool {
     TRACE_ENABLED
 }

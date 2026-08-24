@@ -371,7 +371,7 @@ extern "C" fn hook_get_string_1(key: *mut Il2CppString, method_info: *const Meth
     unsafe { original(key, method_info) }
 }
 
-// ---- Int/Float/HasKey/DeleteKey hooks (logging only) ----------------------
+// ---- Int/Float/HasKey/DeleteKey profile-store hooks -----------------------
 
 /// Hook for `PlayerPrefs.SetInt(string key, int value)`.
 extern "C" fn hook_set_int(key: *mut Il2CppString, value: i32, method_info: *const MethodInfo) {
