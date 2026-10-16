@@ -1,6 +1,6 @@
 [package]
 name = "stfc-mod"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2024"
 
 [lib]
@@ -15,7 +15,7 @@ max_level_trace = [ "log/max_level_trace" ]
 chrono = "0.4"
 ctor = "1"
 daystrom-game-settings = { path = "../crates/daystrom-game-settings" }
-dirs = "6"
+dirs = "7"
 futures-util = { version = "0.3", default-features = false, features = [ "sink" ] }
 libc = "0.2"
 libloading = "0.9"
