@@ -26,6 +26,7 @@ mod state_update;
 mod ui_error;
 mod ui_zoom;
 mod websocket;
+mod window_geometry;
 
 use commands::{
     get_cached_game_status, launch_game, launch_updater, prepare_mod, remove_mod, terminate_failed_game_starts,
@@ -54,9 +55,6 @@ enum MainWindowCloseAction {
     /// Shut down Daystrom when no running process needs the window to remain available.
     Shutdown,
 }
-
-/// Set when set_position() is called; cleared by the first Moved event which then shows the window.
-static SHOW_AFTER_REPOSITION: AtomicBool = AtomicBool::new(false);
 
 /// Set after the backend has asked the frontend to flush its logging appenders.
 static SHUTDOWN_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -204,19 +202,12 @@ fn complete_shutdown(app: tauri::AppHandle) {
     finish_shutdown(&app);
 }
 
-/// Make the main window visible after its initial position has been restored.
-fn show_window(window: &tauri::WebviewWindow) {
-    let _ = window.show();
-}
-
 /// Show, restore, and focus the main Daystrom window.
 pub(crate) fn show_main_window(app: &tauri::AppHandle) -> bool {
     let Some(window) = app.get_webview_window("main") else {
         return false;
     };
-    let _ = window.show();
-    let _ = window.unminimize();
-    let _ = window.set_focus();
+    window_geometry::show(&window);
     true
 }
 
@@ -352,30 +343,10 @@ pub fn run() {
 
             settings::load();
 
-            // Restore the saved window position and size (stored as logical pixels).
-            // The window starts invisible (tauri.conf.json) to prevent a flash on the primary screen.
-            // On macOS, set_position dispatches async on the main queue, so we defer show() until the Moved event fires
-            // (handled in on_window_event below).
-            // On Windows, set_position() is synchronous and the event loop is not yet running during setup(), so we
-            // show directly.
+            // Validate saved geometry before showing the initially hidden window.
             if let Some(window) = app.get_webview_window("main") {
                 ui_zoom::initialize(&window);
-                let mut needs_reposition = false;
-                if let Some(ws) = settings::get_window_settings() {
-                    if let (Some(x), Some(y)) = (ws.x, ws.y) {
-                        let _ = window.set_position(tauri::LogicalPosition::new(x as f64, y as f64));
-                        needs_reposition = true;
-                    }
-                    if let (Some(w), Some(h)) = (ws.width, ws.height) {
-                        let _ = window.set_size(tauri::LogicalSize::new(w as f64, h as f64));
-                    }
-                }
-
-                if needs_reposition && cfg!(target_os = "macos") {
-                    SHOW_AFTER_REPOSITION.store(true, Relaxed);
-                } else {
-                    show_window(&window);
-                }
+                window_geometry::restore(&window);
             }
 
             #[cfg(target_os = "macos")]
@@ -472,40 +443,25 @@ pub fn run() {
             restore_previous_daystrom_version,
             complete_shutdown,
         ])
-        .on_window_event(|window, event| {
-            match event {
-                tauri::WindowEvent::CloseRequested { api, .. } => {
-                    log_debug!("[EVENT] CloseRequested on window '{}'", window.label());
-                    api.prevent_close();
-                    if let Some(wv) = window.app_handle().get_webview_window(window.label()) {
-                        close_main_window(&wv);
-                    }
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                log_debug!("[EVENT] CloseRequested on window '{}'", window.label());
+                api.prevent_close();
+                if let Some(wv) = window.app_handle().get_webview_window(window.label()) {
+                    close_main_window(&wv);
                 }
-                tauri::WindowEvent::Moved(..) | tauri::WindowEvent::Resized(..) => {
-                    // Show the window after set_position has been applied (one-shot).
-                    // Only react to Moved, not Resized, to avoid showing before the position is applied.
-                    if matches!(event, tauri::WindowEvent::Moved(..))
-                        && SHOW_AFTER_REPOSITION.swap(false, Relaxed)
-                        && let Some(wv) = window.app_handle().get_webview_window(window.label())
-                    {
-                        show_window(&wv);
-                    }
-                    // Persist window geometry as logical pixels (debounced via settings::save).
-                    if let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size()) {
-                        let scale = window.scale_factor().unwrap_or(1.0);
-                        settings::save_window_state(
-                            (pos.x as f64 / scale).round() as i32,
-                            (pos.y as f64 / scale).round() as i32,
-                            (size.width as f64 / scale).round() as u32,
-                            (size.height as f64 / scale).round() as u32,
-                        );
-                    }
-                }
-                tauri::WindowEvent::Destroyed => {
-                    log_debug!("[EVENT] Window '{}' destroyed", window.label());
-                }
-                _ => {}
             }
+            tauri::WindowEvent::Moved(..) | tauri::WindowEvent::Resized(..) => {
+                if window.label() == "main"
+                    && let Some(wv) = window.app_handle().get_webview_window(window.label())
+                {
+                    window_geometry::geometry_changed(&wv);
+                }
+            }
+            tauri::WindowEvent::Destroyed => {
+                log_debug!("[EVENT] Window '{}' destroyed", window.label());
+            }
+            _ => {}
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
