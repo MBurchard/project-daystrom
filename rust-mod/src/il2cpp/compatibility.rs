@@ -236,6 +236,7 @@ fn expected_abi_kind(type_name: &str) -> Option<AbiKind> {
         | "InputInteractionType"
         | "KeyCode"
         | "NodeDepth"
+        | "StatusEffectType"
         | "Nullable<ZoomLevels>"
         | "Vector3" => Some(AbiKind::ValueType),
         _ => None,

@@ -20,6 +20,8 @@ pub const SHOP_REVEAL: &str = "shop-reveal";
 pub const SLIDER_LIMITS: &str = "slider-limits";
 pub const INTERSTITIAL: &str = "interstitial";
 pub const FLEET_SCANNER: &str = "fleet-scanner";
+pub const FLEET_DETECTION: &str = "fleet-detection";
+pub const FLEET_VISIBILITY: &str = "fleet-visibility";
 
 pub const FEATURES: &[&str] = &[
     USER_PROFILE,
@@ -39,6 +41,8 @@ pub const FEATURES: &[&str] = &[
     SLIDER_LIMITS,
     INTERSTITIAL,
     FLEET_SCANNER,
+    FLEET_DETECTION,
+    FLEET_VISIBILITY,
 ];
 
 pub const ASSEMBLY_CSHARP: &[&str] = &["Assembly-CSharp"];
@@ -1477,6 +1481,48 @@ pub const SYMBOLS: &[SymbolSpec] = &[
         PRIME_ASSEMBLIES,
         "Digit.PrimeServer.Models",
         "FleetDeployedData",
+        &["HasActiveStatusEffect"],
+        "bool",
+        &["StatusEffectType"],
+        false,
+        Requirement::Required,
+    ),
+    field(
+        FLEET_SCANNER,
+        PRIME_ASSEMBLIES,
+        "Digit.PrimeServer.Models",
+        "StatusEffectType",
+        &["value__"],
+        "int",
+        Requirement::Required,
+    ),
+    method(
+        FLEET_DETECTION,
+        PRIME_ASSEMBLIES,
+        "Digit.PrimeServer.Models",
+        "FleetDeployedData",
+        &["get_IsDetected"],
+        "bool",
+        &[],
+        false,
+        Requirement::Required,
+    ),
+    method(
+        FLEET_VISIBILITY,
+        ASSEMBLY_CSHARP,
+        "Digit.Client.Core.Systems",
+        "FleetDataSystem",
+        &["ShouldHideElements"],
+        "bool",
+        &["FleetDeployedData"],
+        false,
+        Requirement::Required,
+    ),
+    method(
+        FLEET_SCANNER,
+        PRIME_ASSEMBLIES,
+        "Digit.PrimeServer.Models",
+        "FleetDeployedData",
         &["get_ID"],
         "long",
         &[],
@@ -1759,6 +1805,26 @@ mod tests {
 
     const REQUIRED_SHOP_INSPECTION_METHODS: &[&str] =
         &["OnActionButtonPressedCallback", "AuxViewButtonPressedHandler", "SetButtonState", "SetViewButton"];
+
+    #[test]
+    fn unavailable_diagnostic_methods_do_not_disable_fleet_scanning() {
+        for (method, feature) in [("get_IsDetected", FLEET_DETECTION), ("ShouldHideElements", FLEET_VISIBILITY)] {
+            let results =
+                assess(|symbol| !matches!(symbol.member, MemberSpec::Method { names, .. } if names.contains(&method)));
+
+            assert_eq!(results[feature].status(), FeatureStatus::Disabled);
+            assert_eq!(results[FLEET_SCANNER].status(), FeatureStatus::Ready);
+        }
+    }
+
+    #[test]
+    fn fleet_scanning_requires_the_active_cloak_status_predicate() {
+        let results = assess(
+            |symbol| !matches!(symbol.member, MemberSpec::Method { names, .. } if names.contains(&"HasActiveStatusEffect")),
+        );
+
+        assert_eq!(results[FLEET_SCANNER].status(), FeatureStatus::Disabled);
+    }
 
     #[test]
     fn shop_inspection_requires_every_bundle_widget_method() {

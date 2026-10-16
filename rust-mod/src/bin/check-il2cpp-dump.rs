@@ -81,9 +81,16 @@ fn check_dump(path: &Path) -> Result<bool, String> {
 }
 
 fn symbol_available(classes: &HashMap<(String, String), ClassDump>, symbol: &SymbolSpec) -> bool {
-    if !classes.contains_key(&(symbol.namespace.to_string(), symbol.class_name.to_string())) {
-        return false;
-    }
+    let class_name = if classes.contains_key(&(symbol.namespace.to_string(), symbol.class_name.to_string())) {
+        symbol.class_name
+    } else {
+        let Some((_, name)) = classes.keys().find(|(namespace, name)| {
+            namespace == symbol.namespace && generic_metadata_name_matches(name, symbol.class_name)
+        }) else {
+            return false;
+        };
+        name.as_str()
+    };
 
     match symbol.member {
         MemberSpec::Class => true,
@@ -94,20 +101,36 @@ fn symbol_available(classes: &HashMap<(String, String), ClassDump>, symbol: &Sym
             parameter_types,
             is_static,
         } => matches_names(names, match_all, |name| {
-            find_methods(classes, symbol.namespace, symbol.class_name, name)
-                .iter()
-                .any(|method| {
-                    (return_type == "*" || method.return_type == return_type)
-                        && method.parameter_types == parameter_types
-                        && method.is_static == is_static
-                })
+            find_methods(classes, symbol.namespace, class_name, name).iter().any(|method| {
+                (return_type == "*" || method.return_type == return_type)
+                    && method.parameter_types == parameter_types
+                    && method.is_static == is_static
+            })
         }),
         MemberSpec::Field { names, match_all, field_type } => matches_names(names, match_all, |name| {
-            find_fields(classes, symbol.namespace, symbol.class_name, name)
+            find_fields(classes, symbol.namespace, class_name, name)
                 .iter()
                 .any(|field| field_type == "*" || field.field_type == field_type)
         }),
     }
+}
+
+/// Match runtime generic arity names against the C# declaration syntax used by IL2CPP dumps.
+fn generic_metadata_name_matches(dump_name: &str, metadata_name: &str) -> bool {
+    let Some((root, arity)) = metadata_name.rsplit_once('`') else {
+        return false;
+    };
+    let Ok(arity) = arity.parse::<usize>() else {
+        return false;
+    };
+    let Some(parameters) = dump_name
+        .strip_prefix(root)
+        .and_then(|tail| tail.strip_prefix('<'))
+        .and_then(|tail| tail.strip_suffix('>'))
+    else {
+        return false;
+    };
+    split_top_level_commas(parameters).len() == arity
 }
 
 fn find_methods<'a>(
@@ -334,6 +357,40 @@ fn parse_field(line: &str) -> Option<FieldDump> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generic_fields_resolve_with_exact_types_and_arity() {
+        let dump = r#"
+// Namespace: Google.Protobuf.Collections
+public sealed class MapField<TKey, TValue> // TypeDefIndex: 1
+{
+    private readonly LinkedList<KeyValuePair<TKey, TValue>> list; // 0x0
+}
+"#;
+        let symbol = SymbolSpec {
+            feature: "test",
+            assemblies: &["Google.Protobuf"],
+            namespace: "Google.Protobuf.Collections",
+            class_name: "MapField`2",
+            requirement: compatibility_manifest::Requirement::Required,
+            member: MemberSpec::Field {
+                names: &["list"],
+                match_all: false,
+                field_type: "LinkedList<KeyValuePair<TKey, TValue>>",
+            },
+        };
+        assert!(symbol_available(&parse_dump(dump), &symbol));
+        assert!(!symbol_available(
+            &parse_dump(&dump.replace("MapField<TKey, TValue>", "MapField<TKey>")),
+            &symbol
+        ));
+        assert!(!symbol_available(
+            &parse_dump(&dump.replace("LinkedList<KeyValuePair<TKey, TValue>> list", "object list")),
+            &symbol
+        ));
+        assert!(!generic_metadata_name_matches("MapField<TKey, TValue>", "MapField`1"));
+        assert!(!generic_metadata_name_matches("Other<TKey, TValue>", "MapField`2"));
+    }
 
     #[test]
     fn parses_class_methods_fields_and_defaults() {

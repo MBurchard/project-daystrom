@@ -35,6 +35,7 @@ const DEPLOYED_STATE_BATTLING: i32 = 3;
 const DEPLOYED_STATE_RECALL: i32 = 4;
 const DEPLOYED_STATE_DOCKED: i32 = 5;
 const DEPLOYED_STATE_PRE_BATTLE: i32 = 6;
+const STATUS_EFFECT_CLOAKED: i32 = 1;
 
 // ---- Dynamically resolved functions ---------------------------------------
 
@@ -49,6 +50,15 @@ static GET_FLEET_ADDRESS_FN: AtomicPtr<MethodInfo> = AtomicPtr::new(std::ptr::nu
 
 /// `FleetDeployedData.get_IsLocalPlayer()`.
 static GET_FLEET_IS_LOCAL_PLAYER_FN: AtomicPtr<MethodInfo> = AtomicPtr::new(std::ptr::null_mut());
+
+/// `FleetDeployedData.get_IsDetected()`.
+static GET_FLEET_IS_DETECTED_FN: AtomicPtr<MethodInfo> = AtomicPtr::new(std::ptr::null_mut());
+
+/// `FleetDeployedData.HasActiveStatusEffect(StatusEffectType)`.
+static HAS_ACTIVE_STATUS_EFFECT_FN: AtomicPtr<MethodInfo> = AtomicPtr::new(std::ptr::null_mut());
+
+/// `FleetDataSystem.ShouldHideElements(FleetDeployedData)`.
+static SHOULD_HIDE_FLEET_ELEMENTS_FN: AtomicPtr<MethodInfo> = AtomicPtr::new(std::ptr::null_mut());
 
 /// `FleetDeployedData.get_FleetType()`.
 static GET_FLEET_TYPE_FN: AtomicPtr<MethodInfo> = AtomicPtr::new(std::ptr::null_mut());
@@ -166,7 +176,7 @@ extern "C" fn hook_fleet_data_added(
 ) {
     call_original!(ORIG_FLEET_DATA_ADDED, InstanceFleetEventFn, this, fleets, method_info);
 
-    HOOK_INFO.run(|| process_fleets_updated("fleet_added", fleets));
+    HOOK_INFO.run(|| process_fleets_updated(this, "fleet_added", fleets));
 }
 
 extern "C" fn hook_fleet_data_updated(
@@ -176,7 +186,7 @@ extern "C" fn hook_fleet_data_updated(
 ) {
     call_original!(ORIG_FLEET_DATA_UPDATED, InstanceFleetEventFn, this, fleets, method_info);
 
-    HOOK_INFO.run(|| process_fleets_updated("fleet_update", fleets));
+    HOOK_INFO.run(|| process_fleets_updated(this, "fleet_update", fleets));
 }
 
 extern "C" fn hook_fleet_data_disposed(
@@ -204,7 +214,7 @@ extern "C" fn hook_fleet_data_enter_system(
         method_info
     );
 
-    HOOK_INFO.run(|| process_enter_system(address, fleets));
+    HOOK_INFO.run(|| process_enter_system(this, address, fleets));
 }
 
 extern "C" fn hook_fleet_data_exit_system(
@@ -361,17 +371,17 @@ fn selected_own_fleet() -> Option<Fleet> {
     let system_id = navigation_view::current_viewed_system_id()?;
 
     let Some(selected_fleet) = fleet_bar::selected_fleet() else {
-        debug!(target: LOG_TARGET, "Skipped: selected fleet unavailable for hostile selection");
+        trace!(target: LOG_TARGET, "Skipped: selected fleet unavailable for hostile selection");
         return None;
     };
 
     let Some(fleet_id) = selected_fleet.id else {
-        debug!(target: LOG_TARGET, "Skipped: selected fleet ID unavailable, {selected_fleet}");
+        trace!(target: LOG_TARGET, "Skipped: selected fleet ID unavailable, {selected_fleet}");
         return None;
     };
 
     if selected_fleet.system_id != Some(system_id) {
-        debug!(
+        trace!(
             target: LOG_TARGET,
             "Skipped: selected fleet is not in viewed system, viewed_system={system_id}, {selected_fleet}",
         );
@@ -379,7 +389,7 @@ fn selected_own_fleet() -> Option<Fleet> {
     }
 
     let Some(own_fleet) = own_fleet(fleet_id).or_else(|| selected_own_fleet_from_location_data(&selected_fleet)) else {
-        debug!(
+        trace!(
             target: LOG_TARGET,
             "Skipped: selected own fleet snapshot unavailable, viewed_system={system_id}, {selected_fleet}",
         );
@@ -412,7 +422,7 @@ fn selected_own_fleet_from_location_data(selected_fleet: &fleet_bar::SelectedFle
             fleet.id,
         );
     } else {
-        log_fleet_changes(
+        trace_fleet_changes(
             &format!(
                 "Own fleet store update: reason=selected_fleet_location_data, changed={}",
                 changes.len()
@@ -432,12 +442,13 @@ pub(crate) fn try_select_next_hostile() -> bool {
         return false;
     };
     let hostiles = hostile_fleets();
+    trace!(target: LOG_TARGET, "Hostile selection requested: own_fleet={own_fleet:?}, hostiles={}", hostiles.len());
 
     let Some(selection) = select_fastest_intercept(&own_fleet, &hostiles) else {
         debug!(
             target: LOG_TARGET,
-            "Skipped: no interceptable hostile found, own_fleet={:?}, hostiles={}",
-            own_fleet,
+            "Skipped: no interceptable hostile found, own_fleet_id={}, hostiles={}",
+            own_fleet.id,
             hostiles.len(),
         );
         return false;
@@ -460,33 +471,46 @@ fn select_hostile_target(selection: &InterceptSelection<'_>, own_fleet: &Fleet, 
         return false;
     }
 
-    let can_select = invoke::bool_i64(
+    let can_select_result = invoke::bool_i64(
         NAVIGATION_MANAGER_CAN_SELECT_POI_METHOD.load(Relaxed),
         manager,
         selection.hostile.id,
         "NavigationManager.CanSelectPoi",
-    )
-    .unwrap_or(false);
-    if !can_select {
+    );
+    trace!(
+        target: LOG_TARGET,
+        "Hostile selection eligibility: fleet_id={}, is_detected={:?}, can_select={can_select_result:?}",
+        selection.hostile.id,
+        selection.hostile.is_detected,
+    );
+    if !can_select_result.unwrap_or(false) {
         debug!(
             target: LOG_TARGET,
-            "Skipped: NavigationManager rejects hostile selection, hostile={:?}, hostiles={hostile_count}",
-            selection.hostile,
+            "Hostile selection rejected: fleet_id={}, ship={}, can_select={can_select_result:?}",
+            selection.hostile.id,
+            selection.hostile.hull_name.as_deref().unwrap_or("unknown"),
         );
         return false;
     }
 
-    let selected = invoke::bool_i64(
+    let selection_result = invoke::bool_i64(
         NAVIGATION_MANAGER_SELECT_POI_METHOD.load(Relaxed),
         manager,
         selection.hostile.id,
         "NavigationManager.SelectPoi",
-    )
-    .unwrap_or(false);
+    );
+    let selected = selection_result.unwrap_or(false);
 
+    debug!(
+        target: LOG_TARGET,
+        "Hostile selection result: fleet_id={}, ship={}, selected={selection_result:?}, intercept_time={:.2}s",
+        selection.hostile.id,
+        selection.hostile.hull_name.as_deref().unwrap_or("unknown"),
+        selection.time_seconds,
+    );
     trace!(
         target: LOG_TARGET,
-        "Selected hostile for intercept: selected={selected}, own_position_mode={}, own_fleet={own_fleet:?}, hostile={:?}, hostiles={hostile_count}, intercept_time={:.2}s, intercept_position={}",
+        "Selected hostile for intercept: selected={selected}, result={selection_result:?}, own_position_mode={}, own_fleet={own_fleet:?}, hostile={:?}, hostiles={hostile_count}, intercept_time={:.2}s, intercept_position={}",
         position_mode(own_fleet.movement_state),
         selection.hostile,
         selection.time_seconds,
@@ -502,8 +526,10 @@ pub(crate) fn on_target_viewer_show(event: TargetViewerEvent) {
         return;
     };
 
+    trace!(target: LOG_TARGET, "Target viewer reports fleet: target_fleet_id={target_fleet_id}");
+
     let Some(system_id) = navigation_view::current_viewed_system_id() else {
-        debug!(
+        trace!(
             target: LOG_TARGET,
             "Target viewer intercept skipped: no viewed system, target_fleet_id={target_fleet_id}",
         );
@@ -511,7 +537,7 @@ pub(crate) fn on_target_viewer_show(event: TargetViewerEvent) {
     };
 
     let Some(selected_fleet) = fleet_bar::selected_fleet() else {
-        debug!(
+        trace!(
             target: LOG_TARGET,
             "Target viewer intercept skipped: selected fleet unavailable, target_fleet_id={target_fleet_id}",
         );
@@ -519,7 +545,7 @@ pub(crate) fn on_target_viewer_show(event: TargetViewerEvent) {
     };
 
     let Some(own_fleet_id) = selected_fleet.id else {
-        debug!(
+        trace!(
             target: LOG_TARGET,
             "Target viewer intercept skipped: selected fleet ID unavailable, target_fleet_id={target_fleet_id}, {selected_fleet}",
         );
@@ -527,7 +553,7 @@ pub(crate) fn on_target_viewer_show(event: TargetViewerEvent) {
     };
 
     if selected_fleet.system_id != Some(system_id) {
-        debug!(
+        trace!(
             target: LOG_TARGET,
             "Target viewer intercept skipped: selected fleet is not in viewed system, target_fleet_id={target_fleet_id}, viewed_system={system_id}, {selected_fleet}",
         );
@@ -535,7 +561,7 @@ pub(crate) fn on_target_viewer_show(event: TargetViewerEvent) {
     }
 
     let Some(own_fleet) = own_fleet(own_fleet_id) else {
-        debug!(
+        trace!(
             target: LOG_TARGET,
             "Target viewer intercept skipped: selected own fleet snapshot unavailable, target_fleet_id={target_fleet_id}, {selected_fleet}",
         );
@@ -554,7 +580,7 @@ pub(crate) fn on_target_viewer_show(event: TargetViewerEvent) {
     };
 
     let Some(selection) = intercept_selection_for_hostile(target_fleet, &own_fleet) else {
-        debug!(
+        trace!(
             target: LOG_TARGET,
             "Target viewer intercept skipped: target hostile is not interceptable, own_fleet={:?}, hostile={target_fleet:?}",
             own_fleet,
@@ -581,7 +607,22 @@ fn select_fastest_intercept<'a>(own_fleet: &Fleet, hostiles: &'a [Fleet]) -> Opt
     let mut best: Option<InterceptSelection<'a>> = None;
 
     for hostile in hostiles {
-        let Some(selection) = intercept_selection_from_state(hostile, own_position, own_speed) else {
+        // Stopped NPCs include parked hunters and targets unavailable for combat.
+        if hostile.movement_state == FleetMovementState::Stopped {
+            continue;
+        }
+        // Unknown cloak state is not sufficient to select a potentially hidden target.
+        if hostile.is_cloaked != Some(false) {
+            continue;
+        }
+        let selection = intercept_selection_from_state(hostile, own_position, own_speed);
+        trace!(
+            target: LOG_TARGET,
+            "Hostile selection candidate: own_fleet_id={}, hostile={hostile:?}, intercept_time={:?}",
+            own_fleet.id,
+            selection.as_ref().map(|candidate| candidate.time_seconds),
+        );
+        let Some(selection) = selection else {
             continue;
         };
 
@@ -750,7 +791,11 @@ fn format_vector3(vector: Vector3) -> String {
 }
 
 /// Convert an enter-system event into owned fleets and route it through the view gate.
-fn process_enter_system(address: *mut Il2CppObject, fleets: *mut Il2CppList<*mut Il2CppObject>) {
+fn process_enter_system(
+    data_system: *mut Il2CppObject,
+    address: *mut Il2CppObject,
+    fleets: *mut Il2CppList<*mut Il2CppObject>,
+) {
     let Some(system_id) = node_address_system(address) else {
         trace!(target: LOG_TARGET, "Fleet enter event ignored without valid system");
         return;
@@ -758,7 +803,7 @@ fn process_enter_system(address: *mut Il2CppObject, fleets: *mut Il2CppList<*mut
 
     let fleets = unsafe { list_objects(fleets) }
         .into_iter()
-        .filter_map(|fleet| inspect_fleet_in_system(fleet, Some(system_id)))
+        .filter_map(|fleet| inspect_fleet_with_visibility(fleet, Some(system_id), data_system))
         .collect::<Vec<_>>();
 
     route_fleet_event(PendingFleetEvent::EnterSystem { system_id, fleets });
@@ -772,7 +817,7 @@ fn process_exit_system(address: *mut Il2CppObject, fleets: *mut Il2CppList<*mut 
         .collect::<Vec<_>>();
     let changes = invalidate_own_fleet_refs(&fleet_refs);
     if !changes.is_empty() {
-        log_fleet_changes(
+        trace_fleet_changes(
             &format!("Own fleet store update: reason=exit_system, invalidated={}", changes.len()),
             &changes,
         );
@@ -799,7 +844,7 @@ fn process_exit_system(address: *mut Il2CppObject, fleets: *mut Il2CppList<*mut 
 fn process_enter_fleets(system_id: i64, fleets: Vec<Fleet>) -> bool {
     match store_enter_fleets(system_id, fleets) {
         StoreEnterResult::Replaced { stored, changes } => {
-            log_fleet_changes(
+            trace_fleet_changes(
                 &format!("Fleet store replace: reason=enter_system, system={system_id}, stored={stored}"),
                 &changes,
             );
@@ -814,11 +859,7 @@ fn process_enter_fleets(system_id: i64, fleets: Vec<Fleet>) -> bool {
             let summary = format!(
                 "Fleet store upsert: reason=enter_system, system={system_id}, added={added}, updated={updated}, unchanged={unchanged}, total={total}"
             );
-            if changes.is_empty() {
-                trace_fleet_changes(&summary, &changes);
-            } else {
-                log_fleet_changes(&summary, &changes);
-            }
+            trace_fleet_changes(&summary, &changes);
         }
     }
 
@@ -826,10 +867,14 @@ fn process_enter_fleets(system_id: i64, fleets: Vec<Fleet>) -> bool {
 }
 
 /// Convert an update event into owned fleets and route it through the view gate.
-fn process_fleets_updated(reason: &'static str, fleets: *mut Il2CppList<*mut Il2CppObject>) {
+fn process_fleets_updated(
+    data_system: *mut Il2CppObject,
+    reason: &'static str,
+    fleets: *mut Il2CppList<*mut Il2CppObject>,
+) {
     let fleets = unsafe { list_objects(fleets) }
         .into_iter()
-        .filter_map(inspect_fleet)
+        .filter_map(|fleet| inspect_fleet_with_visibility(fleet, fleet_address_system(fleet), data_system))
         .collect::<Vec<_>>();
 
     route_fleet_event(PendingFleetEvent::Update { reason, fleets });
@@ -867,7 +912,7 @@ fn process_player_fleet_updated(fleet: *mut Il2CppObject) {
 
     let changes = store_own_fleets(&[fleet]);
     if !changes.is_empty() {
-        log_fleet_changes(
+        trace_fleet_changes(
             &format!("Own fleet store update: reason=player_fleet_updated, changed={}", changes.len()),
             &changes,
         );
@@ -916,16 +961,7 @@ fn process_update_fleets(reason: &str, system_id: i64, fleets: Vec<Fleet>) -> bo
         );
     }
 
-    if reason == "fleet_update"
-        || reason == "fleet_added"
-        || reason == "fleet_state_change"
-        || changes.is_empty()
-        || is_movement_only_update(&changes)
-    {
-        trace_fleet_changes(&summary, &changes);
-    } else {
-        log_fleet_changes(&summary, &changes);
-    }
+    trace_fleet_changes(&summary, &changes);
 
     inserted > 0 || updated > 0 || unchanged > 0
 }
@@ -1041,7 +1077,7 @@ fn process_global_own_fleet_event(event: &PendingFleetEvent) {
         PendingFleetEvent::EnterSystem { system_id, fleets } => {
             let changes = store_own_fleets(fleets);
             if !changes.is_empty() {
-                log_fleet_changes(
+                trace_fleet_changes(
                     &format!(
                         "Own fleet store update: reason=enter_system, system={system_id}, changed={}",
                         changes.len()
@@ -1062,7 +1098,7 @@ fn process_global_own_fleet_event(event: &PendingFleetEvent) {
         PendingFleetEvent::Dispose { fleets } => {
             let changes = invalidate_own_fleet_refs(fleets);
             if !changes.is_empty() {
-                log_fleet_changes(
+                trace_fleet_changes(
                     &format!("Own fleet store update: reason=fleet_disposed, invalidated={}", changes.len()),
                     &changes,
                 );
@@ -1138,6 +1174,22 @@ fn inspect_fleet(fleet: *mut Il2CppObject) -> Option<Fleet> {
     inspect_fleet_in_system(fleet, fleet_address_system(fleet))
 }
 
+/// Sample the game's hide decision using only the live event receiver and fleet pointers.
+fn inspect_fleet_with_visibility(
+    fleet: *mut Il2CppObject,
+    system_id: Option<i64>,
+    data_system: *mut Il2CppObject,
+) -> Option<Fleet> {
+    let mut snapshot = inspect_fleet_in_system(fleet, system_id)?;
+    snapshot.should_hide_elements = invoke::bool_object(
+        SHOULD_HIDE_FLEET_ELEMENTS_FN.load(Relaxed),
+        data_system,
+        fleet,
+        "FleetDataSystem.ShouldHideElements",
+    );
+    Some(snapshot)
+}
+
 /// Copy all stable fleet data into an owned snapshot.
 fn inspect_fleet_in_system(fleet: *mut Il2CppObject, system_id: Option<i64>) -> Option<Fleet> {
     let id = fleet_id(fleet)?;
@@ -1157,6 +1209,9 @@ fn inspect_fleet_in_system(fleet: *mut Il2CppObject, system_id: Option<i64>) -> 
         hull_type,
         hull_name,
         local_player,
+        is_detected: fleet_is_detected(fleet),
+        is_cloaked: fleet_is_cloaked(fleet),
+        should_hide_elements: None,
         system_position: fleet_system_position(fleet),
         strength: fleet_strength(fleet),
         level: fleet_level(fleet),
@@ -1243,6 +1298,25 @@ fn is_local_player(fleet: *mut Il2CppObject) -> bool {
         "FleetDeployedData.get_IsLocalPlayer",
     )
     .unwrap_or(false)
+}
+
+/// Use the game's active-status predicate so expired cloak entries do not hide targets indefinitely.
+fn fleet_is_cloaked(fleet: *mut Il2CppObject) -> Option<bool> {
+    invoke::bool_i32(
+        HAS_ACTIVE_STATUS_EFFECT_FN.load(Relaxed),
+        fleet,
+        STATUS_EFFECT_CLOAKED,
+        "FleetDeployedData.HasActiveStatusEffect(Cloaked)",
+    )
+}
+
+/// Read fleet detection for diagnostics, preserving unavailable results as unknown.
+fn fleet_is_detected(fleet: *mut Il2CppObject) -> Option<bool> {
+    invoke::bool(
+        GET_FLEET_IS_DETECTED_FN.load(Relaxed),
+        fleet,
+        "FleetDeployedData.get_IsDetected",
+    )
 }
 
 /// Read the raw deployed fleet type.
@@ -1386,6 +1460,8 @@ pub fn install(api: &Il2CppApi) {
     fleet_bar::install(api);
     target_viewer::install(api);
     target_viewer::subscribe_target_id(on_target_viewer_show);
+    install_detection_accessor(api);
+    install_visibility_accessor(api);
     if is_ready() {
         return;
     }
@@ -1415,9 +1491,10 @@ fn fleet_model_accessors_ready() -> bool {
     all_pointers_ready(fleet_model_accessor_slots())
 }
 
-fn fleet_model_accessor_slots() -> [&'static AtomicPtr<MethodInfo>; 16] {
+fn fleet_model_accessor_slots() -> [&'static AtomicPtr<MethodInfo>; 17] {
     [
         &GET_FLEET_ID_FN,
+        &HAS_ACTIVE_STATUS_EFFECT_FN,
         &GET_FLEET_SYSTEM_POSITION_FN,
         &GET_FLEET_ADDRESS_FN,
         &GET_FLEET_IS_LOCAL_PLAYER_FN,
@@ -1481,10 +1558,47 @@ fn all_pointers_ready<T, const N: usize>(pointers: [&AtomicPtr<T>; N]) -> bool {
     pointers.into_iter().all(|pointer| !pointer.load(Relaxed).is_null())
 }
 
-/// Resolve all FleetDeployedData and HullSpec getters used for snapshots.
+/// Resolve the diagnostic getter only when its independent ABI check passes.
+fn install_detection_accessor(api: &Il2CppApi) {
+    if !compatibility::is_enabled(manifest::FLEET_DETECTION) || !method_missing(&GET_FLEET_IS_DETECTED_FN) {
+        return;
+    }
+    let Some(class) = resolver::resolve_prime_model_class(api, "FleetDeployedData") else {
+        return;
+    };
+    resolve_fn_if_missing(api, class, "get_IsDetected", 0, &GET_FLEET_IS_DETECTED_FN);
+}
+
+/// Resolve the game's hide predicate only when its independent ABI check passes.
+fn install_visibility_accessor(api: &Il2CppApi) {
+    if !compatibility::is_enabled(manifest::FLEET_VISIBILITY) || !method_missing(&SHOULD_HIDE_FLEET_ELEMENTS_FN) {
+        return;
+    }
+    let Some(class) = resolver::resolve_class(api, "Assembly-CSharp", "Digit.Client.Core.Systems", "FleetDataSystem")
+    else {
+        return;
+    };
+    let Some(method) = resolver::resolve_method(api, class, "ShouldHideElements", 1) else {
+        return;
+    };
+    let method_pointer = unsafe { (*method).method_pointer };
+    for (name, parameters) in [("OnFleetsAddedEvent", 1), ("OnFleetsUpdatedEvent", 1), ("OnFleetsEnterSystemEvent", 2)]
+    {
+        if let Some(hooked_method) = resolver::try_resolve_method(api, class, name, parameters)
+            && unsafe { (*hooked_method).method_pointer } == method_pointer
+        {
+            warn!(target: LOG_TARGET, "Visibility diagnostics unavailable: ShouldHideElements shares code with {name}");
+            return;
+        }
+    }
+    SHOULD_HIDE_FLEET_ELEMENTS_FN.store(method as *mut MethodInfo, Relaxed);
+}
+
+/// Resolve the required FleetDeployedData and HullSpec getters used for snapshots.
 fn install_model_accessors(api: &Il2CppApi) {
     if let Some(fleet_class) = resolver::resolve_prime_model_class(api, "FleetDeployedData") {
         resolve_fn_if_missing(api, fleet_class, "get_ID", 0, &GET_FLEET_ID_FN);
+        resolve_fn_if_missing(api, fleet_class, "HasActiveStatusEffect", 1, &HAS_ACTIVE_STATUS_EFFECT_FN);
         resolve_fn_if_missing(api, fleet_class, "get_SystemPosition", 0, &GET_FLEET_SYSTEM_POSITION_FN);
         resolve_fn_if_missing(api, fleet_class, "get_Address", 0, &GET_FLEET_ADDRESS_FN);
         resolve_fn_if_missing(api, fleet_class, "get_IsLocalPlayer", 0, &GET_FLEET_IS_LOCAL_PLAYER_FN);
@@ -1793,6 +1907,9 @@ mod tests {
             hull_type: None,
             hull_name: None,
             local_player: kind == FleetKind::Own,
+            is_detected: None,
+            is_cloaked: Some(false),
+            should_hide_elements: None,
             system_position: Some(Vector3 { x: 1.0, y: 2.0, z: 3.0 }),
             strength: Some(100),
             level: Some(22),
@@ -1919,6 +2036,17 @@ mod tests {
     }
 
     #[test]
+    fn fleet_model_readiness_requires_the_active_status_accessor() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let _state = PointerStateGuard::set(fleet_model_accessor_slots(), std::ptr::dangling_mut::<MethodInfo>());
+        assert!(fleet_model_accessors_ready());
+
+        HAS_ACTIVE_STATUS_EFFECT_FN.store(std::ptr::null_mut(), Relaxed);
+
+        assert!(!fleet_model_accessors_ready());
+    }
+
+    #[test]
     fn fleet_model_readiness_rejects_missing_current_state_accessor() {
         let _test_guard = TEST_LOCK.lock().unwrap();
         let resolved = NonNull::<MethodInfo>::dangling().as_ptr();
@@ -2030,6 +2158,123 @@ mod tests {
         hostile.system_position = None;
 
         assert!(select_fastest_intercept(&own_fleet, &[hostile]).is_none());
+    }
+
+    #[test]
+    fn visibility_diagnostics_preserve_existing_target_selection() {
+        let own_fleet = origin_own_fleet();
+        for (is_detected, should_hide_elements) in
+            [(Some(true), Some(false)), (Some(false), Some(true)), (Some(false), Some(false)), (None, None)]
+        {
+            let hostiles = [
+                Fleet {
+                    is_detected,
+                    should_hide_elements,
+                    ..fleet_with_motion(2, FleetKind::Hostile, Vector3 { x: 10.0, y: 0.0, z: 0.0 }, None, None, None)
+                },
+                fleet_with_motion(3, FleetKind::Hostile, Vector3 { x: 90.0, y: 0.0, z: 0.0 }, None, None, None),
+            ];
+
+            let selection = select_fastest_intercept(&own_fleet, &hostiles).expect("expected intercept target");
+
+            assert_eq!(selection.hostile.id, 2, "is_detected: {is_detected:?}");
+            assert_eq!(selection.hostile.is_detected, is_detected);
+            assert_eq!(selection.hostile.should_hide_elements, should_hide_elements);
+        }
+    }
+
+    #[test]
+    fn select_fastest_intercept_skips_cloaked_or_unknown_targets_without_a_name_filter() {
+        for hull_name in ["Hull_L40_Destroyer_DQ_Species_8472", "Hull_L40_Battleship_DQ_Hirogen_Elite"] {
+            for is_cloaked in [Some(true), None] {
+                let hostiles = [
+                    Fleet {
+                        is_cloaked,
+                        hull_name: Some(hull_name.to_string()),
+                        system_position: Some(Vector3 { x: 1.0, y: 0.0, z: 0.0 }),
+                        ..hostile_moving_east(2)
+                    },
+                    hostile_moving_east(3),
+                ];
+
+                let selection =
+                    select_fastest_intercept(&origin_own_fleet(), &hostiles).expect("expected uncloaked target");
+
+                assert_eq!(selection.hostile.id, 3, "hull={hull_name}, is_cloaked={is_cloaked:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn clearing_the_active_cloak_status_makes_the_same_hostile_eligible() {
+        let mut hostiles = [Fleet {
+            is_cloaked: Some(true),
+            ..hostile_moving_east(2)
+        }];
+        assert!(select_fastest_intercept(&origin_own_fleet(), &hostiles).is_none());
+
+        hostiles[0].is_cloaked = Some(false);
+
+        let selection = select_fastest_intercept(&origin_own_fleet(), &hostiles).expect("expected revealed target");
+        assert_eq!(selection.hostile.id, 2);
+    }
+
+    #[test]
+    fn select_fastest_intercept_returns_none_when_every_cloak_state_is_active_or_unknown() {
+        let hostiles = [
+            Fleet {
+                is_cloaked: Some(true),
+                ..hostile_moving_east(2)
+            },
+            Fleet {
+                is_cloaked: None,
+                ..hostile_moving_east(3)
+            },
+        ];
+
+        assert!(select_fastest_intercept(&origin_own_fleet(), &hostiles).is_none());
+    }
+
+    #[test]
+    fn select_fastest_intercept_skips_nearer_stopped_hostile_with_a_stopped_own_fleet() {
+        let own_fleet = Fleet {
+            movement_state: FleetMovementState::Stopped,
+            ..origin_own_fleet()
+        };
+        let hostiles = [
+            Fleet {
+                movement_state: FleetMovementState::Stopped,
+                system_position: Some(Vector3 { x: 1.0, y: 0.0, z: 0.0 }),
+                ..hostile_moving_east(2)
+            },
+            hostile_moving_east(3),
+        ];
+
+        let selection = select_fastest_intercept(&own_fleet, &hostiles).expect("expected moving hostile");
+
+        assert_eq!(selection.hostile.id, 3);
+    }
+
+    #[test]
+    fn select_fastest_intercept_returns_none_when_all_hostiles_are_stopped() {
+        let hostile = Fleet {
+            movement_state: FleetMovementState::Stopped,
+            ..hostile_moving_east(2)
+        };
+
+        assert!(select_fastest_intercept(&origin_own_fleet(), &[hostile]).is_none());
+    }
+
+    #[test]
+    fn select_fastest_intercept_keeps_hostiles_with_unknown_movement_state_eligible() {
+        let hostiles = [Fleet {
+            movement_state: FleetMovementState::Unknown,
+            ..hostile_moving_east(2)
+        }];
+
+        let selection = select_fastest_intercept(&origin_own_fleet(), &hostiles).expect("expected hostile");
+
+        assert_eq!(selection.hostile.id, 2);
     }
 
     #[test]

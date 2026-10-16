@@ -61,6 +61,9 @@ pub(super) struct Fleet {
     pub(super) hull_type: Option<i32>,
     pub(super) hull_name: Option<String>,
     pub(super) local_player: bool,
+    pub(super) is_detected: Option<bool>,
+    pub(super) is_cloaked: Option<bool>,
+    pub(super) should_hide_elements: Option<bool>,
     pub(super) system_position: Option<Vector3>,
     pub(super) strength: Option<i32>,
     pub(super) level: Option<i32>,
@@ -83,6 +86,9 @@ impl fmt::Debug for Fleet {
             .field("hull_type", &self.hull_type)
             .field("hull_name", &self.hull_name)
             .field("local_player", &self.local_player)
+            .field("is_detected", &self.is_detected)
+            .field("is_cloaked", &self.is_cloaked)
+            .field("should_hide_elements", &self.should_hide_elements)
             .field("system_position", &self.system_position)
             .field("strength", &self.strength)
             .field("level", &self.level)
