@@ -207,8 +207,18 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle) -> bool {
     let Some(window) = app.get_webview_window("main") else {
         return false;
     };
+    #[cfg(target_os = "macos")]
+    if let Err(error) = app.show() {
+        log_warn!("Failed to unhide the macOS application: {error}");
+    }
     window_geometry::show(&window);
     true
+}
+
+/// Restore once per click, using mouse-down on macOS and mouse-up on other platforms.
+fn tray_click_shows_window(button: MouseButton, state: MouseButtonState, macos: bool) -> bool {
+    let trigger = if macos { MouseButtonState::Down } else { MouseButtonState::Up };
+    button == MouseButton::Left && state == trigger
 }
 
 /// Show a warning dialogue and ensure the window stays in the tray afterwards.
@@ -400,11 +410,8 @@ pub fn run() {
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
+                    if let TrayIconEvent::Click { button, button_state, .. } = event
+                        && tray_click_shows_window(button, button_state, cfg!(target_os = "macos"))
                     {
                         log_debug!("[EVENT] Tray icon left-clicked");
                         show_main_window(tray.app_handle());
@@ -466,6 +473,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app_handle, event| match event {
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => {
+                log_debug!("[EVENT] Dock requested the main window");
+                show_main_window(_app_handle);
+            }
             tauri::RunEvent::ExitRequested { api, code, .. } => {
                 if should_allow_exit(code) {
                     log_debug!("[EVENT] ExitRequested (code: {code:?}), shutting down");
@@ -487,6 +499,30 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tray_click_restores_once_on_each_platform() {
+        for (macos, expected) in [(true, MouseButtonState::Down), (false, MouseButtonState::Up)] {
+            let states = [MouseButtonState::Down, MouseButtonState::Up];
+            let restores = states
+                .into_iter()
+                .filter(|state| tray_click_shows_window(MouseButton::Left, *state, macos))
+                .collect::<Vec<_>>();
+
+            assert_eq!(restores, [expected]);
+        }
+    }
+
+    #[test]
+    fn secondary_tray_clicks_do_not_restore_the_window() {
+        for macos in [true, false] {
+            for button in [MouseButton::Right, MouseButton::Middle] {
+                for state in [MouseButtonState::Down, MouseButtonState::Up] {
+                    assert!(!tray_click_shows_window(button, state, macos));
+                }
+            }
+        }
+    }
 
     #[test]
     fn confirmed_shutdown_and_updater_restart_may_exit() {
