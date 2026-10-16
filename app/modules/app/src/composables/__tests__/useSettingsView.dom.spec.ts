@@ -8,6 +8,7 @@ import {
   MAX_CONFIGURED_SLIDER_LIMIT,
   normalizeSliderLimit,
   STANDARD_RECRUIT_MAX,
+  TRANSPORTER_PATTERN_MAX,
   useSettingsView,
 } from '../useSettingsView';
 
@@ -51,6 +52,10 @@ function mountSettingsView(): {state: ReturnType<typeof useSettingsView>; wrappe
 describe('normalizeSliderLimit', () => {
   it('caps Standard Recruit at its supported maximum', () => {
     expect(normalizeSliderLimit('500', STANDARD_RECRUIT_MAX)).toBe(150);
+  });
+
+  it('caps Transporter Patterns at its supported maximum', () => {
+    expect(normalizeSliderLimit('500', TRANSPORTER_PATTERN_MAX)).toBe(150);
   });
 
   it('caps alliance donations at the largest supported setting value', () => {
@@ -105,7 +110,7 @@ describe('useSettingsView', () => {
       slider_limits: {
         standard_recruit_max: 999,
         alliance_donation_max: 75,
-        transporter_pattern_max: 80,
+        transporter_pattern_max: 999,
       },
       shortcuts: {},
     };
@@ -116,7 +121,7 @@ describe('useSettingsView', () => {
     expect(second.state.effectiveShipNamesVisible.value).toBe(2100);
     expect(second.state.effectiveStandardRecruitMax.value).toBe(STANDARD_RECRUIT_MAX);
     expect(second.state.effectiveAllianceDonationMax.value).toBe(75);
-    expect(second.state.effectiveTransporterPatternMax.value).toBe(80);
+    expect(second.state.effectiveTransporterPatternMax.value).toBe(TRANSPORTER_PATTERN_MAX);
     expect(second.state.allBannersDisabled.value).toBe(true);
     expect(second.state.disabledBannerSet.value).toEqual(new Set(['Victory']));
     second.wrapper.unmount();
@@ -146,6 +151,8 @@ describe('useSettingsView', () => {
     state.onCargoViewEnabledChange(inputEvent('', true));
     state.onCargoViewTargetChange('show_for_players', inputEvent('', true));
     state.onSliderLimitChange('standard_recruit_max', inputEvent('500'));
+    state.onSliderLimitChange('transporter_pattern_max', inputEvent('500'));
+    expect(settings.value.slider_limits.transporter_pattern_max).toBe(TRANSPORTER_PATTERN_MAX);
     state.onSliderLimitChange('transporter_pattern_max', defaultEvent);
 
     expect(settings.value.cargo_view.enabled).toBe(true);

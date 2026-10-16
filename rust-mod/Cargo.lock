@@ -125,6 +125,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
+name = "daystrom-game-settings"
+version = "0.10.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "digest"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -540,6 +547,7 @@ version = "0.10.0"
 dependencies = [
  "chrono",
  "ctor",
+ "daystrom-game-settings",
  "dirs",
  "futures-util",
  "libc",

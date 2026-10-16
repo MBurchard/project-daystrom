@@ -13,7 +13,11 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use serde::{Deserialize, Deserializer, Serialize};
+use daystrom_game_settings::lenient_option;
+pub use daystrom_game_settings::{
+    GameBannerSettings, GameCargoViewSettings, GameSettings, GameSliderLimitSettings, GameUiSettings,
+};
+use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 use ts_rs::TS;
 
@@ -110,24 +114,6 @@ fn event_tx() -> &'static broadcast::Sender<SettingsEvent> {
 /// Returns a receiver that yields [`SettingsEvent`] values whenever a setting is modified.
 pub fn subscribe() -> broadcast::Receiver<SettingsEvent> {
     event_tx().subscribe()
-}
-
-// ---- Lenient deserialization ----------------------------------------------------
-
-/// Deserialize an `Option<T>` that returns `None` for type mismatches instead of failing.
-///
-/// Standard serde fails the entire document when a field has the wrong type (e.g. `scale = "hello"` when `u32`
-/// is expected). This deserializer catches the error and returns `None`, so one corrupt field does not destroy the
-/// rest of the settings.
-fn lenient_option<'de, T: Deserialize<'de>, D: Deserializer<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
-    Ok(T::deserialize(deserializer).ok())
-}
-
-const STANDARD_RECRUIT_MAX: u32 = 150;
-
-/// Deserialize the Standard Recruit limit leniently and enforce the highest verified safe batch size.
-fn standard_recruit_max<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, D::Error> {
-    Ok(u32::deserialize(deserializer).ok().map(|value| value.min(STANDARD_RECRUIT_MAX)))
 }
 
 // ---- Data model -----------------------------------------------------------------
@@ -237,192 +223,6 @@ pub enum AppTheme {
     Omega,
 }
 
-/// UI settings that are sent to the game mod via WebSocket.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export)]
-pub struct GameUiSettings {
-    /// UI scale percentage (50-200). Applied as a multiplier on the original scale factor.
-    #[serde(
-        default,
-        deserialize_with = "lenient_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub scale: Option<u32>,
-    /// System view zoom distance (1000-3000). Controls the default camera distance when entering a system.
-    #[serde(
-        default,
-        deserialize_with = "lenient_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub system_zoom: Option<u32>,
-    /// Ship names visibility distance (1000-3000). Controls how far ship names stay visible.
-    #[serde(
-        default,
-        deserialize_with = "lenient_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub ship_names_visible: Option<u32>,
-    /// Whether to auto-open the chat sidebar when the game starts.
-    #[serde(
-        default,
-        deserialize_with = "lenient_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub auto_open_sidebar: Option<bool>,
-    /// Whether to auto-expand the job queue panel from compact to full view.
-    #[serde(
-        default,
-        deserialize_with = "lenient_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub auto_expand_job_queue: Option<bool>,
-    /// Whether to skip the shop reveal sequence animation when opening loot boxes.
-    #[serde(
-        default,
-        deserialize_with = "lenient_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub skip_reveal_sequence: Option<bool>,
-    /// Whether to skip the first interstitial and suppress automatic purchase-offer popups.
-    #[serde(
-        default,
-        deserialize_with = "lenient_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub skip_first_popup: Option<bool>,
-}
-
-/// Toast banner suppression settings.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export)]
-pub struct GameBannerSettings {
-    /// Whether to suppress all toast banner notifications.
-    #[serde(
-        default,
-        deserialize_with = "lenient_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub disable_all: Option<bool>,
-    /// List of specific banner type names to suppress (e.g. `["Victory", "Defeat"]`).
-    #[serde(
-        default,
-        deserialize_with = "lenient_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub disabled_types: Option<Vec<String>>,
-}
-
-/// Cargo auto-open settings for the target viewer.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export)]
-pub struct GameCargoViewSettings {
-    /// Whether to auto-open cargo after selecting a target.
-    #[serde(
-        default,
-        deserialize_with = "lenient_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub enabled: Option<bool>,
-    /// Whether hostile targets should auto-open cargo.
-    #[serde(
-        default,
-        deserialize_with = "lenient_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub show_for_hostiles: Option<bool>,
-    /// Whether armada targets should auto-open cargo.
-    #[serde(
-        default,
-        deserialize_with = "lenient_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub show_for_armadas: Option<bool>,
-    /// Whether player stations should auto-open cargo.
-    #[serde(
-        default,
-        deserialize_with = "lenient_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub show_for_stations: Option<bool>,
-    /// Whether player ships should auto-open cargo.
-    #[serde(
-        default,
-        deserialize_with = "lenient_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub show_for_players: Option<bool>,
-}
-
-impl Default for GameCargoViewSettings {
-    fn default() -> Self {
-        Self::default_values()
-    }
-}
-
-impl GameCargoViewSettings {
-    const fn default_values() -> Self {
-        Self {
-            enabled: Some(false),
-            show_for_hostiles: Some(true),
-            show_for_armadas: Some(true),
-            show_for_stations: Some(true),
-            show_for_players: Some(false),
-        }
-    }
-}
-
-/// Optional upper bounds for selected in-game sliders.
-///
-/// Missing values preserve the maximum supplied by the game. Configured values only extend that maximum; they never
-/// reduce it.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export)]
-pub struct GameSliderLimitSettings {
-    /// Maximum number of Standard Recruit bundles selectable at once.
-    #[serde(
-        default,
-        deserialize_with = "standard_recruit_max",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub standard_recruit_max: Option<u32>,
-    /// Maximum number of alliance-donation units selectable at once.
-    #[serde(
-        default,
-        deserialize_with = "lenient_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub alliance_donation_max: Option<u32>,
-    /// Maximum number of Transporter Pattern exchanges selectable at once.
-    #[serde(
-        default,
-        deserialize_with = "lenient_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub transporter_pattern_max: Option<u32>,
-}
-
-/// Game-related settings that are sent to the mod.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
-#[ts(export)]
-pub struct GameSettings {
-    /// In-game UI appearance.
-    #[serde(default)]
-    pub ui: GameUiSettings,
-    /// Toast banner suppression.
-    #[serde(default)]
-    pub banners: GameBannerSettings,
-    /// Cargo auto-open behavior.
-    #[serde(default)]
-    pub cargo_view: GameCargoViewSettings,
-    /// Optional upper bounds for selected in-game sliders.
-    #[serde(default)]
-    pub slider_limits: GameSliderLimitSettings,
-    /// Keyboard shortcut overrides. Key = action name, value = bound key (empty = disabled).
-    /// Absent keys use their default binding.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub shortcuts: BTreeMap<String, String>,
-}
-
 /// Per-target log level overrides, preserved across settings saves.
 ///
 /// Configured in `[log_levels.game]` and `[log_levels.app]` sections of settings.toml.
@@ -480,7 +280,7 @@ static SETTINGS: Mutex<AppSettings> = Mutex::new(AppSettings {
             skip_first_popup: None,
         },
         banners: GameBannerSettings { disable_all: None, disabled_types: None },
-        cargo_view: GameCargoViewSettings::default_values(),
+        cargo_view: GameCargoViewSettings::DEFAULT,
         slider_limits: GameSliderLimitSettings {
             standard_recruit_max: None,
             alliance_donation_max: None,
@@ -1004,6 +804,11 @@ mod tests {
     use std::sync::{Mutex, MutexGuard};
 
     use super::*;
+
+    #[test]
+    fn export_bindings_shared_game_settings() {
+        GameSettings::export_all(&ts_rs::Config::from_env()).unwrap();
+    }
 
     /// Serialize tests that touch the global [`SETTINGS`] state.
     static TEST_LOCK: Mutex<()> = Mutex::new(());
@@ -1672,17 +1477,17 @@ mod tests {
             [game.slider_limits]\n\
             standard_recruit_max = 500\n\
             alliance_donation_max = 80\n\
-            transporter_pattern_max = 120\n";
+            transporter_pattern_max = 500\n";
         let parsed: AppSettings = toml::from_str(toml_str).unwrap();
         assert_eq!(parsed.game.slider_limits.standard_recruit_max, Some(150));
         assert_eq!(parsed.game.slider_limits.alliance_donation_max, Some(80));
-        assert_eq!(parsed.game.slider_limits.transporter_pattern_max, Some(120));
+        assert_eq!(parsed.game.slider_limits.transporter_pattern_max, Some(150));
 
         let serialized = toml::to_string_pretty(&parsed).unwrap();
         assert!(serialized.contains("[game.slider_limits]"));
         assert!(serialized.contains("standard_recruit_max = 150"));
         assert!(serialized.contains("alliance_donation_max = 80"));
-        assert!(serialized.contains("transporter_pattern_max = 120"));
+        assert!(serialized.contains("transporter_pattern_max = 150"));
     }
 
     #[test]

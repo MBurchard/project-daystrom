@@ -3,6 +3,7 @@ import {computed, onBeforeUnmount, ref} from 'vue';
 
 export const GAME_DEFAULT_SLIDER_MAX = 50;
 export const STANDARD_RECRUIT_MAX = 150;
+export const TRANSPORTER_PATTERN_MAX = 150;
 export const MAX_CONFIGURED_SLIDER_LIMIT = 4_294_967_295;
 
 /** Known shortcut actions with display labels and default bindings. */
@@ -58,7 +59,10 @@ export function useSettingsView() {
     () => settings.value.slider_limits.alliance_donation_max ?? GAME_DEFAULT_SLIDER_MAX,
   );
   const effectiveTransporterPatternMax = computed(
-    () => settings.value.slider_limits.transporter_pattern_max ?? GAME_DEFAULT_SLIDER_MAX,
+    () => Math.min(
+      settings.value.slider_limits.transporter_pattern_max ?? GAME_DEFAULT_SLIDER_MAX,
+      TRANSPORTER_PATTERN_MAX,
+    ),
   );
 
   /** Update the UI scale from its range input. */
@@ -115,7 +119,9 @@ export function useSettingsView() {
   /** Normalize and store a configured in-game slider maximum. */
   function onSliderLimitChange(key: SliderLimitKey, event: Event) {
     const target = event.target as HTMLInputElement;
-    const upperBound = key === 'standard_recruit_max' ? STANDARD_RECRUIT_MAX : MAX_CONFIGURED_SLIDER_LIMIT;
+    const upperBound = key === 'standard_recruit_max' ?
+      STANDARD_RECRUIT_MAX :
+      key === 'transporter_pattern_max' ? TRANSPORTER_PATTERN_MAX : MAX_CONFIGURED_SLIDER_LIMIT;
     const maximum = normalizeSliderLimit(target.value, upperBound);
 
     update((value) => {
