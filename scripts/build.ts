@@ -25,6 +25,7 @@ const log = useLog('Build');
 const ROOT = resolve(import.meta.dirname, '..');
 const APP_DIR = join(ROOT, 'app');
 const RUST_MOD_DIR = join(ROOT, 'rust-mod');
+const SHARED_SETTINGS_DIR = join(ROOT, 'crates', 'daystrom-game-settings');
 const MOD_OUTPUT_DIR = join(APP_DIR, 'resources', 'mod');
 
 const MANIFEST_PATH = join(APP_DIR, 'modules', 'backend', 'Cargo.toml');
@@ -66,10 +67,13 @@ const COMMANDS: Record<string, () => void> = {
   'lint:app:fix': lintAppFix,
   'lint:mod': lintMod,
   'lint:mod:fix': lintModFix,
+  'lint:shared': lintShared,
+  'lint:shared:fix': lintSharedFix,
   typecheck,
   'typecheck:frontend': typecheckFrontend,
   'typecheck:backend': typecheckBackend,
   'typecheck:mod': typecheckMod,
+  'typecheck:shared': typecheckShared,
   test: testAll,
   'test:app': testApp,
   'test:tooling': testTooling,
@@ -80,6 +84,7 @@ const COMMANDS: Record<string, () => void> = {
   'test:backend:coverage': testBackendCoverage,
   'test:mod': testMod,
   'test:mod:coverage': testModCoverage,
+  'test:shared': testShared,
   'check:mod:dump': checkModDump,
   'release:verify': verifyRelease,
   'verify:update-signature': verifyUpdateSignature,
@@ -139,6 +144,16 @@ function cargo(args: string, rustcArgs = ''): void {
 function cargoMod(args: readonly string[], rustcArgs: readonly string[] = []): void {
   const forwardedArgs = rustcArgs.length > 0 ? ['--', ...rustcArgs] : [];
   execFileSync('cargo', [...args, ...forwardedArgs], {cwd: RUST_MOD_DIR, stdio: 'inherit'});
+}
+
+/**
+ * Run a cargo command in the shared game-settings crate.
+ * @param args - Cargo sub-command and flags, e.g. `["test"]`.
+ * @param rustcArgs - Optional flags forwarded to rustc or clippy after `--`.
+ */
+function cargoShared(args: readonly string[], rustcArgs: readonly string[] = []): void {
+  const forwardedArgs = rustcArgs.length > 0 ? ['--', ...rustcArgs] : [];
+  execFileSync('cargo', [...args, ...forwardedArgs], {cwd: SHARED_SETTINGS_DIR, stdio: 'inherit'});
 }
 
 /**
@@ -274,6 +289,32 @@ function lintModFix(): void {
   cargoMod(['fmt']);
 }
 
+/** Check shared Rust formatting and run clippy. */
+function lintShared(): void {
+  log.info('Checking shared settings Rust formatting...');
+  cargoShared(['fmt', '--check']);
+  log.info('Linting shared settings Rust code...');
+  cargoShared(['clippy', '--all-features']);
+}
+
+/** Check shared Rust formatting and deny all clippy warnings. */
+function lintSharedCi(): void {
+  log.info('Checking shared settings Rust formatting...');
+  cargoShared(['fmt', '--check']);
+  log.info('Linting shared settings Rust code in strict mode...');
+  cargoShared(['clippy', '--all-targets', '--all-features'], ['-D', 'warnings']);
+}
+
+/** Format shared Rust code and apply clippy fixes where possible. */
+function lintSharedFix(): void {
+  log.info('Formatting shared settings Rust code...');
+  cargoShared(['fmt']);
+  log.info('Fixing shared settings Rust clippy issues...');
+  cargoShared(['clippy', '--all-features', '--fix', '--allow-dirty', '--allow-staged']);
+  log.info('Formatting shared settings Rust code after clippy fixes...');
+  cargoShared(['fmt']);
+}
+
 /**
  * Run all app lint checks (TypeScript/Vue plus backend Rust).
  */
@@ -305,6 +346,7 @@ function lintAppCi(): void {
  * Run all lint checks (mod and app).
  */
 function lint(): void {
+  lintShared();
   lintMod();
   lintApp();
 }
@@ -313,6 +355,7 @@ function lint(): void {
  * Run all lint checks without allowing warnings.
  */
 function lintCi(): void {
+  lintSharedCi();
   lintModCi();
   lintAppCi();
 }
@@ -321,6 +364,7 @@ function lintCi(): void {
  * Run strict Rust lint checks for the native platform without repeating frontend linting.
  */
 function lintNativeCi(): void {
+  lintSharedCi();
   lintModCi();
   lintAppBackendCi();
 }
@@ -329,6 +373,7 @@ function lintNativeCi(): void {
  * Run all lint fixes (mod and app).
  */
 function lintFix(): void {
+  lintSharedFix();
   lintModFix();
   lintAppFix();
 }
@@ -361,12 +406,19 @@ function typecheckMod(): void {
   cargoMod(['clippy']);
 }
 
+/** Run cargo clippy on the shared game-settings crate. */
+function typecheckShared(): void {
+  log.info('Type-checking shared game settings...');
+  cargoShared(['clippy', '--all-features']);
+}
+
 /**
  * Run all type checks (mod, backend, frontend).
  *
  * Backend runs before frontend so that ts-rs bindings are up to date before vue-tsc checks.
  */
 function typecheck(): void {
+  typecheckShared();
   typecheckMod();
   typecheckBackend();
   typecheckFrontend();
@@ -438,6 +490,12 @@ function testModCoverage(): void {
   cargoMod(['llvm-cov']);
 }
 
+/** Run shared game-settings tests via cargo test. */
+function testShared(): void {
+  log.info('Running shared game-settings tests...');
+  cargoShared(['test', '--all-features']);
+}
+
 /**
  * Run the frontend and backend application tests without repository tooling or mod tests.
  */
@@ -489,6 +547,7 @@ function checkModDumps(dumpPaths: readonly string[]): void {
  */
 function testAll(): void {
   testTooling();
+  testShared();
   testMod();
   testFrontend();
   testBackend();

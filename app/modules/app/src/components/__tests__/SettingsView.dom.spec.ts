@@ -31,6 +31,7 @@ vi.mock('@app/composables/useSettingsView', () => ({
   GAME_DEFAULT_SLIDER_MAX: 50,
   MAX_CONFIGURED_SLIDER_LIMIT: 4_294_967_295,
   STANDARD_RECRUIT_MAX: 150,
+  TRANSPORTER_PATTERN_MAX: 150,
   shortcutActions: [{key: 'trigger_main_action', labelKey: 'triggerMainAction', defaultCode: 'Space'}],
   useSettingsView: () => state,
 }));
@@ -178,6 +179,10 @@ describe('settingsView', () => {
   it('dispatches all settings input events through the composable', async () => {
     currentSettings.value.cargo_view.enabled = true;
     const wrapper = mount(SettingsView, {props: {rollbackVersion: '0.9.1'}});
+
+    expect(wrapper.get('#standard-recruit-max').attributes('max')).toBe('150');
+    expect(wrapper.get('#transporter-pattern-max').attributes('max')).toBe('150');
+    expect(wrapper.get('#alliance-donation-max').attributes('max')).toBe('4294967295');
 
     await wrapper.get('#ui-scale').trigger('input');
     await wrapper.get('#system-zoom').trigger('input');

@@ -6,6 +6,7 @@ import {
   MAX_CONFIGURED_SLIDER_LIMIT,
   shortcutActions,
   STANDARD_RECRUIT_MAX,
+  TRANSPORTER_PATTERN_MAX,
   useSettingsView,
 } from '@app/composables/useSettingsView';
 import {useI18n} from '@app/i18n';
@@ -262,16 +263,12 @@ onBeforeUnmount(() => {
             class="limit-input"
             type="number"
             :min="GAME_DEFAULT_SLIDER_MAX"
-            :max="MAX_CONFIGURED_SLIDER_LIMIT"
+            :max="TRANSPORTER_PATTERN_MAX"
             step="1"
             :value="effectiveTransporterPatternMax"
             @change="onSliderLimitChange('transporter_pattern_max', $event)">
         <span class="setting-hint">{{ t('gameDefault') }}</span>
       </div>
-
-      <p class="setting-caution">
-        {{ t('sliderCaution') }}
-      </p>
     </section>
 
     <section class="settings-category">
@@ -459,12 +456,6 @@ onBeforeUnmount(() => {
   min-width: 8.5rem;
   font-size: 0.8rem;
   opacity: 0.6;
-}
-
-.setting-caution {
-  margin: 0.25rem 0 0;
-  font-size: 0.8rem;
-  opacity: 0.7;
 }
 
 .version-return-zone {

@@ -8,6 +8,7 @@
 
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering::Relaxed};
 
+use daystrom_game_settings::{STANDARD_RECRUIT_MAX, TRANSPORTER_PATTERN_MAX};
 use log::debug;
 
 use crate::hook::safety::HookInfo;
@@ -82,11 +83,14 @@ fn extend_bound_slider(widget: *mut Il2CppObject) {
         Some(SliderKind::AllianceDonation) => ("Alliance Donation", settings.alliance_donation_max),
         Some(SliderKind::StandardRecruit) => (
             "Standard Recruit",
-            settings
-                .standard_recruit_max
-                .map(|maximum| maximum.min(crate::settings::STANDARD_RECRUIT_MAX)),
+            settings.standard_recruit_max.map(|maximum| maximum.min(STANDARD_RECRUIT_MAX)),
         ),
-        Some(SliderKind::TransporterPattern) => ("Transporter Pattern", settings.transporter_pattern_max),
+        Some(SliderKind::TransporterPattern) => (
+            "Transporter Pattern",
+            settings
+                .transporter_pattern_max
+                .map(|maximum| maximum.min(TRANSPORTER_PATTERN_MAX)),
+        ),
         None => return,
     };
 

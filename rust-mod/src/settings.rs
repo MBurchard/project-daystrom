@@ -6,136 +6,12 @@
 
 use std::sync::{Mutex, OnceLock};
 
+#[cfg(test)]
+use daystrom_game_settings::GameUiSettings;
+use daystrom_game_settings::{GameCargoViewSettings, GameSettings, GameSliderLimitSettings};
 use log::debug;
-use serde::{Deserialize, Deserializer};
 
 use crate::hooks::main_thread::{self, MainThreadTask};
-
-// ---- Lenient deserialization -----------------------------------------------
-
-/// Deserialize an `Option<T>` that returns `None` for type mismatches instead of failing.
-fn lenient_option<'de, T: Deserialize<'de>, D: Deserializer<'de>>(deserializer: D) -> Result<Option<T>, D::Error> {
-    Ok(T::deserialize(deserializer).ok())
-}
-
-/// Highest Standard Recruit batch size verified to be safe in the game client.
-pub(crate) const STANDARD_RECRUIT_MAX: u32 = 150;
-
-/// Deserialize the Standard Recruit limit leniently and enforce the highest verified safe batch size.
-fn standard_recruit_max<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, D::Error> {
-    Ok(u32::deserialize(deserializer).ok().map(|value| value.min(STANDARD_RECRUIT_MAX)))
-}
-
-// ---- Data model ------------------------------------------------------------
-
-/// UI settings that control in-game appearance.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-pub struct GameUiSettings {
-    /// UI scale percentage (50-200). Applied as a multiplier on the original scale factor.
-    #[serde(default, deserialize_with = "lenient_option")]
-    pub scale: Option<u32>,
-    /// System view zoom distance (1000-3000). Controls the default camera distance when entering a system.
-    #[serde(default, deserialize_with = "lenient_option")]
-    pub system_zoom: Option<u32>,
-    /// Ship names visibility distance (1000-3000). Controls how far ship names stay visible.
-    #[serde(default, deserialize_with = "lenient_option")]
-    pub ship_names_visible: Option<u32>,
-    /// Whether to auto-open the chat sidebar on game start.
-    #[serde(default, deserialize_with = "lenient_option")]
-    pub auto_open_sidebar: Option<bool>,
-    /// Whether to auto-expand the job queue panel from compact to full view.
-    #[serde(default, deserialize_with = "lenient_option")]
-    pub auto_expand_job_queue: Option<bool>,
-    /// Whether to skip the shop reveal sequence animation when opening loot boxes.
-    #[serde(default, deserialize_with = "lenient_option")]
-    pub skip_reveal_sequence: Option<bool>,
-    /// Whether to skip the first interstitial and suppress automatic purchase-offer popups.
-    #[serde(default, deserialize_with = "lenient_option")]
-    pub skip_first_popup: Option<bool>,
-}
-
-/// Toast banner suppression settings.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-pub struct GameBannerSettings {
-    /// Whether to suppress all toast banner notifications.
-    #[serde(default, deserialize_with = "lenient_option")]
-    pub disable_all: Option<bool>,
-    /// List of specific banner type names to suppress (e.g. `["Victory", "Defeat"]`).
-    #[serde(default, deserialize_with = "lenient_option")]
-    pub disabled_types: Option<Vec<String>>,
-}
-
-/// Cargo auto-open settings for the target viewer.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-pub struct GameCargoViewSettings {
-    /// Whether to auto-open cargo after selecting a target.
-    #[serde(default, deserialize_with = "lenient_option")]
-    pub enabled: Option<bool>,
-    /// Whether hostile targets should auto-open cargo.
-    #[serde(default, deserialize_with = "lenient_option")]
-    pub show_for_hostiles: Option<bool>,
-    /// Whether armada targets should auto-open cargo.
-    #[serde(default, deserialize_with = "lenient_option")]
-    pub show_for_armadas: Option<bool>,
-    /// Whether player stations should auto-open cargo.
-    #[serde(default, deserialize_with = "lenient_option")]
-    pub show_for_stations: Option<bool>,
-    /// Whether player ships should auto-open cargo.
-    #[serde(default, deserialize_with = "lenient_option")]
-    pub show_for_players: Option<bool>,
-}
-
-impl Default for GameCargoViewSettings {
-    fn default() -> Self {
-        Self::default_values()
-    }
-}
-
-impl GameCargoViewSettings {
-    const fn default_values() -> Self {
-        Self {
-            enabled: Some(false),
-            show_for_hostiles: Some(true),
-            show_for_armadas: Some(true),
-            show_for_stations: Some(true),
-            show_for_players: Some(false),
-        }
-    }
-}
-
-/// Optional upper bounds for selected in-game sliders.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
-pub struct GameSliderLimitSettings {
-    /// Maximum number of Standard Recruit bundles selectable at once.
-    #[serde(default, deserialize_with = "standard_recruit_max")]
-    pub standard_recruit_max: Option<u32>,
-    /// Maximum number of alliance-donation units selectable at once.
-    #[serde(default, deserialize_with = "lenient_option")]
-    pub alliance_donation_max: Option<u32>,
-    /// Maximum number of Transporter Pattern exchanges selectable at once.
-    #[serde(default, deserialize_with = "lenient_option")]
-    pub transporter_pattern_max: Option<u32>,
-}
-
-/// Game settings received from Daystrom.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
-pub struct GameSettings {
-    /// In-game UI appearance.
-    #[serde(default)]
-    pub ui: GameUiSettings,
-    /// Toast banner suppression.
-    #[serde(default)]
-    pub banners: GameBannerSettings,
-    /// Cargo auto-open behavior.
-    #[serde(default)]
-    pub cargo_view: GameCargoViewSettings,
-    /// Optional upper bounds for selected in-game sliders.
-    #[serde(default)]
-    pub slider_limits: GameSliderLimitSettings,
-    /// Keyboard shortcut overrides. Key = action name, value = bound key (empty = disabled).
-    #[serde(default)]
-    pub shortcuts: std::collections::BTreeMap<String, String>,
-}
 
 // ---- Global state ----------------------------------------------------------
 
@@ -192,7 +68,7 @@ pub fn show_cargo_for_players() -> bool {
 
 /// Configured upper bounds for selected in-game sliders.
 pub fn slider_limits() -> GameSliderLimitSettings {
-    state().lock().unwrap().slider_limits
+    state().lock().unwrap().slider_limits.clone()
 }
 
 /// System view zoom distance (1000-3000, default 1000).
@@ -613,13 +489,13 @@ mod tests {
             &serde_json::json!({
                 "standard_recruit_max": 500,
                 "alliance_donation_max": 80,
-                "transporter_pattern_max": 120
+                "transporter_pattern_max": 500
             }),
         );
 
         assert_eq!(slider_limits().standard_recruit_max, Some(150));
         assert_eq!(slider_limits().alliance_donation_max, Some(80));
-        assert_eq!(slider_limits().transporter_pattern_max, Some(120));
+        assert_eq!(slider_limits().transporter_pattern_max, Some(150));
 
         reset();
     }

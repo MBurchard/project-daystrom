@@ -763,6 +763,7 @@ version = "0.10.0"
 dependencies = [
  "base64 0.23.1",
  "colored 3.1.1",
+ "daystrom-game-settings",
  "dirs",
  "futures-util",
  "log",
@@ -784,6 +785,14 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "toml 1.1.4+spec-1.1.0",
+ "ts-rs",
+]
+
+[[package]]
+name = "daystrom-game-settings"
+version = "0.10.0"
+dependencies = [
+ "serde",
  "ts-rs",
 ]
 

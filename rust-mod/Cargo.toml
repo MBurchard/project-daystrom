@@ -14,6 +14,7 @@ max_level_trace = [ "log/max_level_trace" ]
 [dependencies]
 chrono = "0.4"
 ctor = "1"
+daystrom-game-settings = { path = "../crates/daystrom-game-settings" }
 dirs = "6"
 futures-util = { version = "0.3", default-features = false, features = [ "sink" ] }
 libc = "0.2"
