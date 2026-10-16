@@ -543,6 +543,8 @@ mod tests {
             class_get_field_from_name: fake_class_get_field_from_name,
             field_get_offset: fake_field_get_offset,
             runtime_invoke: fake_runtime_invoke,
+            format_exception: None,
+            format_stack_trace: None,
             string_new: fake_string_new,
         }
     }

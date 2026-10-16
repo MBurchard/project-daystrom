@@ -54,6 +54,9 @@ pub type Il2CppRuntimeInvokeFn = unsafe extern "C" fn(
     *mut *mut Il2CppException,
 ) -> *mut Il2CppObject;
 
+/// Native exception or stack-trace formatter writing UTF-8 into a caller-owned buffer.
+pub type Il2CppFormatExceptionFn = unsafe extern "C" fn(*const Il2CppException, *mut c_char, i32);
+
 /// Type alias for `il2cpp_class_get_field_from_name(class, name) -> field_info`.
 type Il2CppClassGetFieldFromNameFn = unsafe extern "C" fn(*mut Il2CppClass, *const c_char) -> *mut FieldInfo;
 
@@ -67,7 +70,7 @@ type Il2CppStringNewFn = unsafe extern "C" fn(*const c_char) -> *mut Il2CppStrin
 
 /// All IL2CPP API functions resolved at runtime from the GameAssembly library.
 ///
-/// All function pointers are guaranteed non-null after successful construction.
+/// Required function pointers are non-null. Optional exports provide exception descriptions and stack traces.
 /// The library handle is kept alive separately in `hooks::il2cpp_init::GAME_ASSEMBLY`.
 pub struct Il2CppApi {
     pub domain_get: Il2CppDomainGetFn,
@@ -85,6 +88,8 @@ pub struct Il2CppApi {
     pub class_get_field_from_name: Il2CppClassGetFieldFromNameFn,
     pub field_get_offset: Il2CppFieldGetOffsetFn,
     pub runtime_invoke: Il2CppRuntimeInvokeFn,
+    pub format_exception: Option<Il2CppFormatExceptionFn>,
+    pub format_stack_trace: Option<Il2CppFormatExceptionFn>,
     pub string_new: Il2CppStringNewFn,
 }
 
@@ -144,6 +149,14 @@ pub fn load() -> Result<Il2CppApi, Il2CppError> {
             class_get_field_from_name: resolve(lib, "il2cpp_class_get_field_from_name\0")?,
             field_get_offset: resolve(lib, "il2cpp_field_get_offset\0")?,
             runtime_invoke: resolve(lib, "il2cpp_runtime_invoke\0")?,
+            format_exception: lib
+                .get::<Il2CppFormatExceptionFn>(b"il2cpp_format_exception\0")
+                .ok()
+                .map(|symbol| *symbol),
+            format_stack_trace: lib
+                .get::<Il2CppFormatExceptionFn>(b"il2cpp_format_stack_trace\0")
+                .ok()
+                .map(|symbol| *symbol),
             string_new: resolve(lib, "il2cpp_string_new\0")?,
         })
     }

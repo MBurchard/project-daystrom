@@ -83,7 +83,7 @@ enum UpsertOutcome {
     /// No field changed. The entry was refreshed in place without producing a change record.
     Unchanged,
     /// At least one field changed. Carries the resulting change record.
-    Updated(FleetStoreChange),
+    Updated(Box<FleetStoreChange>),
 }
 
 /// Merge an incoming `fleet` into its existing store entry, reporting whether anything changed.
@@ -98,11 +98,11 @@ fn merge_existing_fleet(existing: &mut Fleet, mut fleet: Fleet) -> UpsertOutcome
         UpsertOutcome::Unchanged
     } else {
         *existing = fleet.clone();
-        UpsertOutcome::Updated(FleetStoreChange {
+        UpsertOutcome::Updated(Box::new(FleetStoreChange {
             action: FleetStoreAction::Updated,
             fleet,
             changed_fields,
-        })
+        }))
     }
 }
 
@@ -168,7 +168,7 @@ pub(super) fn store_enter_fleets(system_id: i64, fleets: Vec<Fleet>) -> StoreEnt
                 UpsertOutcome::Unchanged => unchanged += 1,
                 UpsertOutcome::Updated(change) => {
                     updated += 1;
-                    changes.push(change);
+                    changes.push(*change);
                 }
             }
         } else {
@@ -208,7 +208,7 @@ pub(super) fn store_update_fleets(system_id: i64, fleets: Vec<Fleet>) -> StoreUp
                 UpsertOutcome::Unchanged => unchanged += 1,
                 UpsertOutcome::Updated(change) => {
                     updated += 1;
-                    changes.push(change);
+                    changes.push(*change);
                 }
             }
         } else if fleet.system_id == Some(system_id) {
@@ -369,33 +369,13 @@ fn is_viewed_system_fleet(fleet: &Fleet) -> bool {
 
 // ---- Change logging --------------------------------------------------------
 
-/// Emit fleet changes at debug level.
-pub(super) fn log_fleet_changes(summary: &str, changes: &[FleetStoreChange]) {
-    log_fleet_changes_debug(summary, changes);
-}
-
 /// Emit fleet changes at trace level.
 pub(super) fn trace_fleet_changes(summary: &str, changes: &[FleetStoreChange]) {
+    if !log::log_enabled!(target: "FleetScanner", log::Level::Trace) {
+        return;
+    }
     let message = format_fleet_changes(summary, changes);
     trace!(target: "FleetScanner", "{message}");
-}
-
-pub(super) fn is_movement_only_update(changes: &[FleetStoreChange]) -> bool {
-    !changes.is_empty()
-        && changes.iter().all(|change| {
-            change.action == FleetStoreAction::Updated
-                && !change.changed_fields.is_empty()
-                && change
-                    .changed_fields
-                    .iter()
-                    .all(|field| matches!(field.name, "position" | "direction" | "age"))
-        })
-}
-
-/// Format and emit a debug fleet-change block.
-fn log_fleet_changes_debug(summary: &str, changes: &[FleetStoreChange]) {
-    let message = format_fleet_changes(summary, changes);
-    debug!(target: "FleetScanner", "{message}");
 }
 
 /// Format a summary with optional per-fleet detail lines.
@@ -426,7 +406,7 @@ fn format_fleet_change(change: &FleetStoreChange) -> String {
     let fleet = &change.fleet;
 
     let mut message = format!(
-        "Fleet {action}: id={}, kind={:?}, movement={:?}, combat_class={:?}, ship={}, hull={}, fleet_type={}, level={}, strength={}",
+        "Fleet {action}: id={}, kind={:?}, movement={:?}, combat_class={:?}, ship={}, hull={}, fleet_type={}, level={}, strength={}, is_detected={}, is_cloaked={}, should_hide_elements={}",
         fleet.id,
         fleet.kind,
         fleet.movement_state,
@@ -436,6 +416,9 @@ fn format_fleet_change(change: &FleetStoreChange) -> String {
         format_optional_i32(fleet.fleet_type),
         format_optional_i32(fleet.level),
         format_optional_i32(fleet.strength),
+        format_optional_bool(fleet.is_detected),
+        format_optional_bool(fleet.is_cloaked),
+        format_optional_bool(fleet.should_hide_elements),
     );
 
     if change.action == FleetStoreAction::Updated && !change.changed_fields.is_empty() {
@@ -493,6 +476,21 @@ fn diff_fleet(old: &Fleet, new: &Fleet) -> Vec<FleetFieldChange> {
     push_field_change(&mut changes, "strength", old.strength, new.strength, format_optional_i32);
     push_field_change(&mut changes, "level", old.level, new.level, format_optional_i32);
     push_field_change(&mut changes, "mining", old.mining, new.mining, format_optional_bool);
+    push_field_change(&mut changes, "is_cloaked", old.is_cloaked, new.is_cloaked, format_optional_bool);
+    push_field_change(
+        &mut changes,
+        "is_detected",
+        old.is_detected,
+        new.is_detected,
+        format_optional_bool,
+    );
+    push_field_change(
+        &mut changes,
+        "should_hide_elements",
+        old.should_hide_elements,
+        new.should_hide_elements,
+        format_optional_bool,
+    );
     push_field_change(
         &mut changes,
         "impulse",
@@ -608,4 +606,104 @@ fn format_hull_label(name: &Option<String>, hull_type: Option<i32>) -> String {
 #[cfg(test)]
 pub(super) fn max_pending_fleet_events() -> usize {
     MAX_PENDING_FLEET_EVENTS
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    /// Create a stationary hostile for fleet-change diagnostics.
+    fn hostile(is_detected: Option<bool>) -> Fleet {
+        Fleet {
+            id: 8472,
+            observed_at: Instant::now(),
+            system_id: Some(7),
+            kind: FleetKind::Hostile,
+            combat_class: CombatClass::Unknown,
+            fleet_type: Some(DEPLOYED_FLEET_TYPE_HOSTILE),
+            hull_type: None,
+            hull_name: None,
+            local_player: false,
+            is_detected,
+            is_cloaked: Some(false),
+            should_hide_elements: None,
+            system_position: None,
+            strength: None,
+            level: None,
+            mining: None,
+            max_impulse_speed: None,
+            max_warp_speed: None,
+            travel_direction: None,
+            time_since_last_update: None,
+            movement_state: FleetMovementState::Stopped,
+        }
+    }
+
+    #[test]
+    fn inserted_fleet_logs_distinguish_visibility_from_unavailable_data() {
+        for (is_detected, expected) in [(Some(true), "true"), (Some(false), "false"), (None, "unknown")] {
+            let change = FleetStoreChange {
+                action: FleetStoreAction::Inserted,
+                fleet: Fleet {
+                    should_hide_elements: is_detected,
+                    is_cloaked: is_detected,
+                    ..hostile(is_detected)
+                },
+                changed_fields: Vec::new(),
+            };
+
+            assert!(format_fleet_change(&change).contains(&format!("is_detected={expected}")));
+            assert!(format_fleet_change(&change).contains(&format!("is_cloaked={expected}")));
+            assert!(format_fleet_change(&change).contains(&format!("should_hide_elements={expected}")));
+        }
+    }
+
+    #[test]
+    fn cloak_status_changes_update_the_store_and_are_logged() {
+        let mut existing = hostile(Some(false));
+        existing.is_cloaked = Some(true);
+        let incoming = Fleet {
+            is_cloaked: Some(false),
+            ..existing.clone()
+        };
+
+        let UpsertOutcome::Updated(change) = merge_existing_fleet(&mut existing, incoming) else {
+            panic!("expected cloak status change");
+        };
+
+        assert_eq!(existing.is_cloaked, Some(false));
+        assert!(format_fleet_change(&change).contains("is_cloaked=true->false"));
+    }
+
+    #[test]
+    fn detection_changes_are_retained_and_logged() {
+        let mut existing = hostile(Some(false));
+        let UpsertOutcome::Updated(change) = merge_existing_fleet(&mut existing, hostile(Some(true))) else {
+            panic!("expected detection change");
+        };
+
+        assert_eq!(existing.is_detected, Some(true));
+        assert!(format_fleet_change(&change).contains("is_detected=false->true"));
+    }
+
+    #[test]
+    fn hide_decision_changes_are_logged_without_a_detection_change() {
+        let mut existing = Fleet {
+            should_hide_elements: Some(true),
+            ..hostile(Some(false))
+        };
+        let incoming = Fleet {
+            should_hide_elements: Some(false),
+            ..existing.clone()
+        };
+        let UpsertOutcome::Updated(change) = merge_existing_fleet(&mut existing, incoming) else {
+            panic!("expected hide decision change");
+        };
+
+        assert_eq!(existing.is_detected, Some(false));
+        assert_eq!(existing.should_hide_elements, Some(false));
+        assert!(format_fleet_change(&change).contains("should_hide_elements=true->false"));
+    }
 }
