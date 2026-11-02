@@ -78,7 +78,7 @@ describe('useSettings', () => {
 
   it('creates a missing shortcut map before assigning a shortcut', () => {
     const {settings, setShortcut} = useSettings();
-    settings.value.shortcuts = undefined as unknown as GameSettings['shortcuts'];
+    Reflect.deleteProperty(settings.value, 'shortcuts');
 
     setShortcut('trigger_main_action', 'Space');
 

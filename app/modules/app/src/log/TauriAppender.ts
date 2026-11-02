@@ -134,7 +134,7 @@ export class TauriAppender extends AbstractBaseAppender {
     try {
       await operation;
     } catch {
-      // Tauri not available — disable permanently to avoid repeated failures
+      // Tauri is not available, disable permanently to avoid repeated failures
       this.disabled = true;
     } finally {
       this.pendingOperations.delete(operation);

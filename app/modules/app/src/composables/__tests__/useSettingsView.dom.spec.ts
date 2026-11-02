@@ -34,7 +34,12 @@ function makeSettings(): GameSettings {
 
 /** Create a minimal input event carrying string and checkbox values. */
 function inputEvent(value: string, checked = false): Event {
-  return {target: {checked, value}} as unknown as Event;
+  const input = document.createElement('input');
+  input.value = value;
+  input.checked = checked;
+  const event = new Event('input');
+  input.dispatchEvent(event);
+  return event;
 }
 
 /** Mount the composable inside a Vue lifecycle owner. */

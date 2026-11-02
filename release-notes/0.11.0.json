@@ -1,0 +1,25 @@
+{
+  "version": "0.11.0",
+  "locales": {
+    "de": {
+      "title": "Das ist neu",
+      "changes": [
+        "Das Hauptfenster lässt sich unter macOS wieder zuverlässig über das Dock und die Menüleiste öffnen",
+        "Fenster außerhalb des sichtbaren Bereichs werden nach einem Monitorwechsel automatisch zurückgeholt",
+        "Die Zielauswahl überspringt getarnte und stillstehende feindliche NPCs",
+        "Der Tausch von Transportermustern ist auf 150 pro Durchgang begrenzt, die bisherige Warnung entfällt",
+        "Aktualisierte Komponenten mit Sicherheitskorrekturen"
+      ]
+    },
+    "en": {
+      "title": "What's new",
+      "changes": [
+        "The main window can once again be reliably reopened from the Dock and the menu bar on macOS",
+        "Windows outside the visible area are automatically brought back after a monitor change",
+        "Target selection skips cloaked and stopped hostile NPCs",
+        "Exchanging Transporter Patterns is capped at 150 per run, and the previous warning has been removed",
+        "Updated components with security fixes"
+      ]
+    }
+  }
+}

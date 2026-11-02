@@ -35,6 +35,7 @@ const DEFAULT_GAME_STATUS: GameStatus = {
 
 // ---- Public Interface -----------------------------------------------------------
 
+/** Reactive game and mod state with the user actions exposed by the backend. */
 export interface GameState {
   /** App version string from Tauri. */
   version: Readonly<Ref<string>>;

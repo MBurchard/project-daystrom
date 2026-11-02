@@ -1,9 +1,15 @@
-import antfu from '@antfu/eslint-config';
+import antfu, {parserPlain} from '@antfu/eslint-config';
 import htmlMultilineAttributeValue from './eslint-rules/html-multiline-attribute-value.js';
 
 const maxLineLength = 120;
 
+/**
+ * ESLint configuration for Daystrom.
+ * IntelliJ fails to resolve antfu's stylistic option type and rejects the valid `semi` setting.
+ */
+// noinspection JSCheckFunctionSignatures
 export default antfu({
+  antislop: true,
   vue: true,
   ignores: [
     'app/modules/backend/**',
@@ -15,6 +21,7 @@ export default antfu({
   },
 }, {
   rules: {
+    'antfu/reasonable-newline': 'off',
     curly: ['error', 'all'],
     'regexp/strict': 'off',
     'style/block-spacing': ['error', 'never'],
@@ -42,6 +49,12 @@ export default antfu({
     'vue/max-attributes-per-line': ['error', {singleline: 5, multiline: 5}],
     'vue/multiline-html-element-content-newline': 'warn',
     'vue/singleline-html-element-content-newline': 'warn',
+  },
+}, {
+  // Antislop rules also target stylesheets and HTML, read them as plain text. Stylelint handles the CSS itself.
+  files: ['**/*.css', '**/*.html'],
+  languageOptions: {
+    parser: parserPlain,
   },
 }, {
   files: ['**/*.md'],
