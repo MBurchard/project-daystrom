@@ -330,6 +330,7 @@ onBeforeUnmount(() => {
             :class="{ disabled: isShortcutDisabled(action.key), capturing: capturingKey === action.key }"
             tabindex="0"
             @click="startCapture(action.key)">
+          <!-- eslint-disable-next-line slop/no-em-dash -- Preserves the established UI placeholder. -->
           {{ capturingKey === action.key ? '...' : isShortcutDisabled(action.key) ? '—'
             : shortcutDisplayLabel(action.key, action.defaultCode) }}
         </span>

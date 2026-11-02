@@ -9,6 +9,7 @@ const log = getLogger('Profiles');
 
 // ---- Public Interface -----------------------------------------------------------
 
+/** Reactive profile state with checks for running and starting game profiles. */
 export interface ProfileStateComposable {
   /** All detected profiles. */
   profiles: Readonly<Ref<ProfileState>>;

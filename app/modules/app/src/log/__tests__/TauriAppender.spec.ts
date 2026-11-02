@@ -2,7 +2,7 @@ import type {ILogEvent} from '@mburchard/bit-log/definitions';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {TauriAppender} from '../TauriAppender';
 
-// Mock @tauri-apps/plugin-log — all five IPC functions
+// Mock @tauri-apps/plugin-log with all five IPC functions
 const {mockTrace, mockDebug, mockInfo, mockWarn, mockError} = vi.hoisted(() => ({
   mockTrace: vi.fn().mockResolvedValue(undefined),
   mockDebug: vi.fn().mockResolvedValue(undefined),

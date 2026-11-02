@@ -126,12 +126,12 @@ project-daystrom/
 
 ### macOS
 
-- **Apple Silicon** — local development assumes arm64; the CI handles universal builds
+- **Apple Silicon**: local development assumes arm64, the CI handles universal builds
 - Xcode Command Line Tools (`xcode-select --install`)
 
 ### Windows
 
-- **Visual Studio Build Tools 2022** (or VS Community) — workload "Desktop development with C++"
+- **Visual Studio Build Tools 2022** (or VS Community) with the workload "Desktop development with C++"
   including a **Windows SDK** (not installed by default!)
 - Rust: standard installation via [rustup-init.exe](https://rustup.rs/) (option 1 selects MSVC toolchain)
 

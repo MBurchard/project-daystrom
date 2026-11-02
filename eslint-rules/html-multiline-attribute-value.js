@@ -45,32 +45,13 @@ function normalizeCspDirectives(value) {
 function splitStyleDeclarations(value) {
   const declarations = [];
   let start = 0;
-  let quote = '';
-  let escaped = false;
+  const quotedText = {quote: '', escaped: false};
   let depth = 0;
 
   for (let index = 0; index < value.length; index += 1) {
     const character = value[index];
 
-    if (escaped) {
-      escaped = false;
-      continue;
-    }
-
-    if (character === '\\') {
-      escaped = true;
-      continue;
-    }
-
-    if (quote) {
-      if (character === quote) {
-        quote = '';
-      }
-      continue;
-    }
-
-    if (character === '"' || character === '\'') {
-      quote = character;
+    if (consumeQuotedCharacter(quotedText, character)) {
       continue;
     }
 
@@ -101,40 +82,45 @@ function splitStyleDeclarations(value) {
   return declarations;
 }
 
+/**
+ * Advances quote and escape state for one CSS character.
+ *
+ * @param {{quote: string, escaped: boolean}} state - Current quote and escape state to update.
+ * @param {string} character - Character being scanned.
+ * @returns {boolean} Whether the character is quoted, escaped, or starts either state.
+ */
+function consumeQuotedCharacter(state, character) {
+  if (state.escaped) {
+    state.escaped = false;
+    return true;
+  }
+  if (character === '\\') {
+    state.escaped = true;
+    return true;
+  }
+  if (state.quote) {
+    if (character === state.quote) {
+      state.quote = '';
+    }
+    return true;
+  }
+  if (character === '"' || character === '\'') {
+    state.quote = character;
+    return true;
+  }
+  return false;
+}
+
 function normalizeStyleWhitespace(value) {
   let normalized = '';
-  let quote = '';
-  let escaped = false;
+  const quotedText = {quote: '', escaped: false};
   let pendingSpace = false;
 
   for (const character of value.trim()) {
-    if (escaped) {
+    const preserveWhitespace = quotedText.escaped || quotedText.quote !== '' || character === '\\';
+    consumeQuotedCharacter(quotedText, character);
+    if (preserveWhitespace) {
       normalized += character;
-      escaped = false;
-      continue;
-    }
-
-    if (character === '\\') {
-      normalized += character;
-      escaped = true;
-      continue;
-    }
-
-    if (quote) {
-      normalized += character;
-      if (character === quote) {
-        quote = '';
-      }
-      continue;
-    }
-
-    if (character === '"' || character === '\'') {
-      if (pendingSpace && normalized) {
-        normalized += ' ';
-      }
-      pendingSpace = false;
-      normalized += character;
-      quote = character;
       continue;
     }
 

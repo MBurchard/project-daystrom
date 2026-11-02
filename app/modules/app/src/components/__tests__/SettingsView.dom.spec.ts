@@ -240,6 +240,7 @@ describe('settingsView', () => {
     mocks.isShortcutDisabled.mockReturnValue(true);
     currentSettings.value.ui.scale = 101;
     await nextTick();
+    // eslint-disable-next-line slop/no-em-dash -- Asserts the established UI placeholder.
     expect(wrapper.get('.shortcut-key').text()).toBe('—');
     expect(wrapper.get('.shortcut-key').classes()).toContain('disabled');
   });
