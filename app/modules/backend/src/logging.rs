@@ -453,7 +453,7 @@ fn format_log(callback: fern::FormatCallback, message: &std::fmt::Arguments, rec
     let timestamp = format_timestamp();
     let level = coloured_level(record.level());
     let file = record.file().unwrap_or("unknown");
-    let file = file.strip_prefix("src/").unwrap_or(file);
+    let file = file.trim_prefix("src/");
     let file_display = fit_path(file, FILE_PATH_WIDTH);
     let line = record.line().unwrap_or(0);
 

@@ -171,11 +171,7 @@ pub fn get_game_status(app: tauri::AppHandle) -> GameStatus {
         if status.all_granted() {
             log_info!("Entitlements OK, mod injection ready");
         } else {
-            let names: Vec<_> = status
-                .missing
-                .iter()
-                .map(|k| k.strip_prefix("com.apple.security.").unwrap_or(k))
-                .collect();
+            let names: Vec<_> = status.missing.iter().map(|k| k.trim_prefix("com.apple.security.")).collect();
             log_warn!("Missing entitlements: {}", names.join(", "));
         }
 
@@ -385,11 +381,7 @@ pub fn launch_game(app: tauri::AppHandle, profile: Option<String>) -> Result<(),
     {
         let status = game::entitlements::check(&info.executable);
         if !status.all_granted() {
-            let names: Vec<_> = status
-                .missing
-                .iter()
-                .map(|k| k.strip_prefix("com.apple.security.").unwrap_or(k))
-                .collect();
+            let names: Vec<_> = status.missing.iter().map(|k| k.trim_prefix("com.apple.security.")).collect();
             log_warn!("Missing entitlements before game launch: {}", names.join(", "));
             return Err(UiErrorCode::EntitlementsMissing);
         }

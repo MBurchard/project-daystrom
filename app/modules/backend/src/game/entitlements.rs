@@ -205,11 +205,7 @@ pub fn patch(executable: &Path) -> Result<(), String> {
         log_info!("Entitlements patched successfully");
         Ok(())
     } else {
-        let names: Vec<_> = status
-            .missing
-            .iter()
-            .map(|k| k.strip_prefix("com.apple.security.").unwrap_or(k))
-            .collect();
+        let names: Vec<_> = status.missing.iter().map(|k| k.trim_prefix("com.apple.security.")).collect();
         log_error!("Entitlements still missing after patch: {}", names.join(", "));
         Err("Entitlement patching incomplete (see log for details)".to_string())
     }

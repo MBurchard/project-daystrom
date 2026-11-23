@@ -1,13 +1,8 @@
 import antfu, {parserPlain} from '@antfu/eslint-config';
-import htmlMultilineAttributeValue from './eslint-rules/html-multiline-attribute-value.js';
+import htmlMultilineAttributeValue from './eslint-rules/html-multiline-attribute-value.ts';
 
 const maxLineLength = 120;
 
-/**
- * ESLint configuration for Daystrom.
- * IntelliJ fails to resolve antfu's stylistic option type and rejects the valid `semi` setting.
- */
-// noinspection JSCheckFunctionSignatures
 export default antfu({
   antislop: true,
   vue: true,

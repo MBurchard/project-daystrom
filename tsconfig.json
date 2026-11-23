@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": []
+  },
+  "include": [
+    "eslint.config.ts",
+    "stylelint.config.ts",
+    "eslint-rules/**/*.ts"
+  ]
+}
