@@ -96,7 +96,7 @@ moved to its own Rust-based mod with a custom hook engine and profile system.
 project-daystrom/
 ├── package.json            # Workspace root (orchestrating scripts)
 ├── pnpm-workspace.yaml     # Workspace config (members: app, scripts)
-├── eslint.config.js        # Shared ESLint config (lints entire project)
+├── eslint.config.ts        # Shared ESLint config (lints entire project)
 ├── tsconfig.base.json      # Shared TypeScript base config
 ├── scripts/                # Build and tooling scripts
 │   ├── build.ts            #   Mod + app build orchestration

@@ -100,7 +100,7 @@ Daystrom nutzt inzwischen einen eigenen Rust-basierten Mod mit eigener Hook-Engi
 project-daystrom/
 ├── package.json            # Workspace-Root (orchestrierende Scripts)
 ├── pnpm-workspace.yaml     # Workspace-Konfiguration (members: app, scripts)
-├── eslint.config.js        # Gemeinsame ESLint-Konfiguration (lintet das gesamte Projekt)
+├── eslint.config.ts        # Gemeinsame ESLint-Konfiguration (lintet das gesamte Projekt)
 ├── tsconfig.base.json      # Gemeinsame TypeScript-Basiskonfiguration
 ├── scripts/                # Build- und Tooling-Scripts
 │   ├── build.ts            #   Mod- + App-Build-Orchestrierung

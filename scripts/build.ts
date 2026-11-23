@@ -161,7 +161,7 @@ function cargoShared(args: readonly string[], rustcArgs: readonly string[] = [])
  * @param args - eslint flags, e.g. "--fix"
  */
 function eslint(args = ''): void {
-  execSync(`pnpm exec eslint . ${args}`.trim(), {cwd: ROOT, stdio: 'inherit'});
+  execSync(`pnpm exec eslint --flag unstable_native_nodejs_ts_config . ${args}`.trim(), {cwd: ROOT, stdio: 'inherit'});
 }
 
 /**
@@ -406,6 +406,14 @@ function typecheckMod(): void {
   cargoMod(['clippy']);
 }
 
+/**
+ * Type-check root config files and ESLint rules.
+ */
+function typecheckTooling(): void {
+  log.info('Type-checking tooling configs and ESLint rules...');
+  execSync('pnpm exec tsc --noEmit -p tsconfig.json', {cwd: ROOT, stdio: 'inherit'});
+}
+
 /** Run cargo clippy on the shared game-settings crate. */
 function typecheckShared(): void {
   log.info('Type-checking shared game settings...');
@@ -418,6 +426,7 @@ function typecheckShared(): void {
  * Backend runs before frontend so that ts-rs bindings are up to date before vue-tsc checks.
  */
 function typecheck(): void {
+  typecheckTooling();
   typecheckShared();
   typecheckMod();
   typecheckBackend();

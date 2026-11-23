@@ -1,3 +1,6 @@
+import type {Config} from 'stylelint';
+
+// noinspection JSUnusedGlobalSymbols
 export default {
   extends: ['stylelint-config-standard'],
   plugins: ['@stylistic/stylelint-plugin'],
@@ -16,4 +19,4 @@ export default {
     '@stylistic/string-quotes': 'double',
     'custom-property-pattern': '^([a-z][a-z0-9]*)(-[a-z0-9*]+)*$',
   },
-};
+} satisfies Config;
