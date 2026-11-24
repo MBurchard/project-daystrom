@@ -11,6 +11,7 @@ use crate::il2cpp::compatibility_manifest as manifest;
 use crate::il2cpp::resolver;
 use crate::il2cpp::types::*;
 use crate::profile_store;
+use crate::secret::Secret;
 
 // ---- Original function pointers -------------------------------------------
 
@@ -126,6 +127,15 @@ fn truncate_value(s: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// Prepare a string value for log output: credentials are masked, everything else is truncated.
+fn log_value(key: &str, value: &str) -> String {
+    if profile_store::is_secret_key(key) {
+        Secret::new(value).to_string()
+    } else {
+        truncate_value(value).into_owned()
+    }
+}
+
 // ---- Set-hook dispatch helper ---------------------------------------------
 
 /// Dispatch the result of a `catch_unwind` in a PlayerPrefs set hook.
@@ -222,7 +232,7 @@ extern "C" fn hook_set_string(key: *mut Il2CppString, value: *mut Il2CppString, 
         unsafe { original(key, value, method_info) };
         let k = display_string(key);
         let v = display_string(value);
-        let tv = truncate_value(&v);
+        let tv = log_value(&k, &v);
         super::trace_log("SET_STRING", &k, &format!("= \"{tv}\""));
         return;
     }
@@ -242,7 +252,7 @@ extern "C" fn hook_set_string(key: *mut Il2CppString, value: *mut Il2CppString, 
         if profile_store::is_routed(&k) {
             let known = profile_store::record(&k, &v);
             if super::should_log("SET_STRING", &k) {
-                let tv = truncate_value(&v);
+                let tv = log_value(&k, &v);
                 debug!(target: "PlayerPrefs", "STORE SET \"{k}\" = \"{tv}\" (known={known})");
             }
             return true; // handled, don't call original
@@ -274,7 +284,7 @@ extern "C" fn hook_get_string_2(
         let result = unsafe { original(key, default_value, method_info) };
         let k = display_string(key);
         let v = display_string(result);
-        let tv = truncate_value(&v);
+        let tv = log_value(&k, &v);
         super::trace_log("GET_STRING/2", &k, &format!("-> \"{tv}\""));
         return result;
     }
@@ -286,7 +296,7 @@ extern "C" fn hook_get_string_2(
             // Try store first
             if let Some(stored) = profile_store::get(&k) {
                 if super::should_log("GET_STRING", &k) {
-                    let tv = truncate_value(&stored);
+                    let tv = log_value(&k, &stored);
                     debug!(target: "PlayerPrefs", "STORE HIT \"{k}\" -> \"{tv}\"");
                 }
                 return make_il2cpp_string(&stored);
@@ -336,7 +346,7 @@ extern "C" fn hook_get_string_1(key: *mut Il2CppString, method_info: *const Meth
         let result = unsafe { original(key, method_info) };
         let k = display_string(key);
         let v = display_string(result);
-        let tv = truncate_value(&v);
+        let tv = log_value(&k, &v);
         super::trace_log("GET_STRING/1", &k, &format!("-> \"{tv}\""));
         return result;
     }
@@ -810,5 +820,18 @@ mod tests {
         assert!(result.ends_with("..."));
         assert!(!result.contains('\u{FFFD}')); // no replacement chars
         assert_eq!(&result[..78], "a".repeat(78));
+    }
+
+    #[test]
+    fn log_value_masks_credentials() {
+        let logged = log_value("accounts/3/adhoc_password", "credential");
+        assert!(!logged.contains("credential"));
+        assert_eq!(log_value("accounts/3/primary_source", "scopely_id"), "scopely_id");
+    }
+
+    #[test]
+    fn log_value_truncates_plain_values() {
+        let logged = log_value("DownloadCacheHistoryV2", &"a".repeat(LOG_VALUE_MAX_LEN + 20));
+        assert!(logged.ends_with("..."));
     }
 }

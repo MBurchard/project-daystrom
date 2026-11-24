@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::TAURI_IDENTIFIER;
 use crate::profile_protocol::{INITIAL_PROFILE_STEM, NEW_ACCOUNT_PROFILE_STEM, PROFILE_ENV_VAR};
+use crate::secret::Secret;
 
 /// How often the store flushes to disk (when dirty).
 const FLUSH_INTERVAL: Duration = Duration::from_secs(10);
@@ -69,35 +70,35 @@ struct AuthSection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     selected_authentication: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    master_id: Option<String>,
+    master_id: Option<Secret<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     primary_source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sources_list: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    adhoc_username: Option<String>,
+    adhoc_username: Option<Secret<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    adhoc_password: Option<String>,
+    adhoc_password: Option<Secret<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    scopely_id_username: Option<String>,
+    scopely_id_username: Option<Secret<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    scopely_id_password: Option<String>,
+    scopely_id_password: Option<Secret<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    s_adhoc_username: Option<String>,
+    s_adhoc_username: Option<Secret<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    s_adhoc_password: Option<String>,
+    s_adhoc_password: Option<Secret<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    s_scopely_id_username: Option<String>,
+    s_scopely_id_username: Option<Secret<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    s_scopely_id_password: Option<String>,
+    s_scopely_id_password: Option<Secret<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    login_username: Option<String>,
+    login_username: Option<Secret<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    login_password: Option<String>,
+    login_password: Option<Secret<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    s_login_username: Option<String>,
+    s_login_username: Option<Secret<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    s_login_password: Option<String>,
+    s_login_password: Option<Secret<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     login_allow_association: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -245,6 +246,22 @@ enum PlayerValue<'a> {
     Toml(&'a toml::Value),
 }
 
+// ---- Field helpers --------------------------------------------------------
+
+/// Set an optional field to `value` unless it already holds it. Returns `true` if the field changed.
+fn replace_if_changed<T: PartialEq>(field: &mut Option<T>, value: T) -> bool {
+    if field.as_ref() == Some(&value) {
+        return false;
+    }
+    *field = Some(value);
+    true
+}
+
+/// Borrow the raw string of an optional secret field.
+fn secret_str(field: &Option<Secret<String>>) -> Option<&str> {
+    field.as_ref().map(|secret| secret.unwrap().as_str())
+}
+
 // ---- Store state ----------------------------------------------------------
 
 /// Profile mode, determined by the `DAYSTROM_PROFILE` environment variable.
@@ -356,50 +373,61 @@ impl StoreState {
         true
     }
 
-    /// Resolve a mutable reference to an auth string field by name.
-    fn auth_field_mut(&mut self, field: &str) -> Option<&mut Option<String>> {
-        match field {
-            "selected_authentication" => Some(&mut self.data.auth.selected_authentication),
-            "master_id" => Some(&mut self.data.auth.master_id),
-            "primary_source" => Some(&mut self.data.auth.primary_source),
-            "sources_list" => Some(&mut self.data.auth.sources_list),
-            "adhoc_username" => Some(&mut self.data.auth.adhoc_username),
-            "adhoc_password" => Some(&mut self.data.auth.adhoc_password),
-            "scopely_id_username" => Some(&mut self.data.auth.scopely_id_username),
-            "scopely_id_password" => Some(&mut self.data.auth.scopely_id_password),
-            "s_adhoc_username" => Some(&mut self.data.auth.s_adhoc_username),
-            "s_adhoc_password" => Some(&mut self.data.auth.s_adhoc_password),
-            "s_scopely_id_username" => Some(&mut self.data.auth.s_scopely_id_username),
-            "s_scopely_id_password" => Some(&mut self.data.auth.s_scopely_id_password),
-            "login_username" => Some(&mut self.data.auth.login_username),
-            "login_password" => Some(&mut self.data.auth.login_password),
-            "s_login_username" => Some(&mut self.data.auth.s_login_username),
-            "s_login_password" => Some(&mut self.data.auth.s_login_password),
-            _ => None,
-        }
+    /// Store an auth string field by name.
+    ///
+    /// Returns `None` if the field is not a string field, otherwise whether the value changed.
+    fn put_auth_str(&mut self, field: &str, value: &str) -> Option<bool> {
+        let auth = &mut self.data.auth;
+        let plain = || value.to_string();
+        let secret = || Secret::new(value.to_string());
+        let changed = match field {
+            "selected_authentication" => replace_if_changed(&mut auth.selected_authentication, plain()),
+            "master_id" => replace_if_changed(&mut auth.master_id, secret()),
+            "primary_source" => replace_if_changed(&mut auth.primary_source, plain()),
+            "sources_list" => replace_if_changed(&mut auth.sources_list, plain()),
+            "adhoc_username" => replace_if_changed(&mut auth.adhoc_username, secret()),
+            "adhoc_password" => replace_if_changed(&mut auth.adhoc_password, secret()),
+            "scopely_id_username" => replace_if_changed(&mut auth.scopely_id_username, secret()),
+            "scopely_id_password" => replace_if_changed(&mut auth.scopely_id_password, secret()),
+            "s_adhoc_username" => replace_if_changed(&mut auth.s_adhoc_username, secret()),
+            "s_adhoc_password" => replace_if_changed(&mut auth.s_adhoc_password, secret()),
+            "s_scopely_id_username" => replace_if_changed(&mut auth.s_scopely_id_username, secret()),
+            "s_scopely_id_password" => replace_if_changed(&mut auth.s_scopely_id_password, secret()),
+            "login_username" => replace_if_changed(&mut auth.login_username, secret()),
+            "login_password" => replace_if_changed(&mut auth.login_password, secret()),
+            "s_login_username" => replace_if_changed(&mut auth.s_login_username, secret()),
+            "s_login_password" => replace_if_changed(&mut auth.s_login_password, secret()),
+            _ => return None,
+        };
+        self.dirty |= changed;
+        Some(changed)
     }
 
-    /// Resolve an immutable reference to an auth string field by name.
-    fn auth_field(&self, field: &str) -> Option<&Option<String>> {
-        match field {
-            "selected_authentication" => Some(&self.data.auth.selected_authentication),
-            "master_id" => Some(&self.data.auth.master_id),
-            "primary_source" => Some(&self.data.auth.primary_source),
-            "sources_list" => Some(&self.data.auth.sources_list),
-            "adhoc_username" => Some(&self.data.auth.adhoc_username),
-            "adhoc_password" => Some(&self.data.auth.adhoc_password),
-            "scopely_id_username" => Some(&self.data.auth.scopely_id_username),
-            "scopely_id_password" => Some(&self.data.auth.scopely_id_password),
-            "s_adhoc_username" => Some(&self.data.auth.s_adhoc_username),
-            "s_adhoc_password" => Some(&self.data.auth.s_adhoc_password),
-            "s_scopely_id_username" => Some(&self.data.auth.s_scopely_id_username),
-            "s_scopely_id_password" => Some(&self.data.auth.s_scopely_id_password),
-            "login_username" => Some(&self.data.auth.login_username),
-            "login_password" => Some(&self.data.auth.login_password),
-            "s_login_username" => Some(&self.data.auth.s_login_username),
-            "s_login_password" => Some(&self.data.auth.s_login_password),
-            _ => None,
-        }
+    /// Read an auth string field by name.
+    ///
+    /// Returns `None` if the field is not a string field, otherwise the stored value (`None` if never set).
+    fn auth_str(&self, field: &str) -> Option<Option<&str>> {
+        let auth = &self.data.auth;
+        let value = match field {
+            "selected_authentication" => auth.selected_authentication.as_deref(),
+            "master_id" => secret_str(&auth.master_id),
+            "primary_source" => auth.primary_source.as_deref(),
+            "sources_list" => auth.sources_list.as_deref(),
+            "adhoc_username" => secret_str(&auth.adhoc_username),
+            "adhoc_password" => secret_str(&auth.adhoc_password),
+            "scopely_id_username" => secret_str(&auth.scopely_id_username),
+            "scopely_id_password" => secret_str(&auth.scopely_id_password),
+            "s_adhoc_username" => secret_str(&auth.s_adhoc_username),
+            "s_adhoc_password" => secret_str(&auth.s_adhoc_password),
+            "s_scopely_id_username" => secret_str(&auth.s_scopely_id_username),
+            "s_scopely_id_password" => secret_str(&auth.s_scopely_id_password),
+            "login_username" => secret_str(&auth.login_username),
+            "login_password" => secret_str(&auth.login_password),
+            "s_login_username" => secret_str(&auth.s_login_username),
+            "s_login_password" => secret_str(&auth.s_login_password),
+            _ => return None,
+        };
+        Some(value)
     }
 
     /// Resolve a profil string field by name.
@@ -444,19 +472,8 @@ impl StoreState {
                 self.dirty = true;
                 true
             }
-            KeyRoute::Auth(field) => {
-                let Some(current) = self.auth_field_mut(field) else {
-                    // Int-only field written as String (e.g. allow_association = "").
-                    return true; // known nothing to store
-                };
-                let new_val = Some(value.to_string());
-                if *current == new_val {
-                    return false;
-                }
-                *current = new_val;
-                self.dirty = true;
-                true
-            }
+            // Int-only field written as String (e.g. allow_association = ""): known, nothing to store.
+            KeyRoute::Auth(field) => self.put_auth_str(field, value).unwrap_or(true),
             KeyRoute::Player => self.put_player_string(key, value),
             KeyRoute::Chat => self.put_chat(key, toml::Value::String(value.to_string())),
             KeyRoute::Misc => self.put_misc(key, toml::Value::String(value.to_string())),
@@ -601,7 +618,7 @@ impl StoreState {
                 "account_service_api_version" => self.data.auth.account_service_api_version.is_some(),
                 "scopely_id_allow_association" => self.data.auth.scopely_id_allow_association.is_some(),
                 "login_allow_association" => self.data.auth.login_allow_association.is_some(),
-                _ => self.auth_field(field).is_some_and(|v| v.is_some()),
+                _ => self.auth_str(field).is_some_and(|v| v.is_some()),
             },
             KeyRoute::Player => self.data.player.contains_key(key),
             KeyRoute::Chat => self.data.chat.contains_key(key),
@@ -627,8 +644,8 @@ impl StoreState {
             KeyRoute::Profil(field) => self.profil_field(field)?.as_deref(),
             KeyRoute::Auth(field) => {
                 // String fields: return stored value (including Some(""))
-                if let Some(opt) = self.auth_field(field) {
-                    return opt.as_deref();
+                if let Some(value) = self.auth_str(field) {
+                    return value;
                 }
                 // Int-only field read as String: return None (fall through to Registry).
                 // The Int value is the real one; the Registry returns "" for the String read.
@@ -735,10 +752,12 @@ impl StoreState {
             return None; // waiting for server + name
         }
 
-        let new_stem = profile_stem(
-            self.data.profil.server_instance_id.unwrap_or(0),
-            self.data.profil.social_username.as_deref().unwrap_or("unknown"),
-        );
+        // The game briefly writes an empty name during login. Keep flushing into the current file instead of
+        // renaming it to `{server}_unknown`, or wait while no file has been established yet.
+        let new_stem = match self.data.profil.social_username.as_deref() {
+            Some("") => self.current_stem.clone()?,
+            name => profile_stem(self.data.profil.server_instance_id.unwrap_or(0), name.unwrap_or("unknown")),
+        };
 
         // Detect rename: stem changed since last flush (or first flush)
         if self.current_stem.as_deref() != Some(new_stem.as_str()) {
@@ -1046,6 +1065,28 @@ pub fn should_block_registry() -> bool {
     .unwrap_or(false)
 }
 
+/// Auth fields holding credentials. They are stored as [`Secret`] and must never appear in log output.
+const SECRET_AUTH_FIELDS: &[&str] = &[
+    "master_id",
+    "adhoc_username",
+    "adhoc_password",
+    "scopely_id_username",
+    "scopely_id_password",
+    "s_adhoc_username",
+    "s_adhoc_password",
+    "s_scopely_id_username",
+    "s_scopely_id_password",
+    "login_username",
+    "login_password",
+    "s_login_username",
+    "s_login_password",
+];
+
+/// Whether a PlayerPrefs key holds a credential whose value must be masked in log output.
+pub fn is_secret_key(key: &str) -> bool {
+    matches!(route_key(key), KeyRoute::Auth(field) if SECRET_AUTH_FIELDS.contains(&field))
+}
+
 // ---- Tests ----------------------------------------------------------------
 
 #[cfg(test)]
@@ -1304,6 +1345,39 @@ mod tests {
         assert_eq!(filename, "106_Nabor.toml");
     }
 
+    #[test]
+    fn flush_keeps_stem_while_name_is_empty() {
+        let mut state = empty_state();
+        state.current_stem = Some("106_Nabor".to_string());
+        state.data.profil.server_instance_id = Some(106);
+
+        state.data.profil.social_username = Some(String::new());
+        state.dirty = true;
+        state.last_flush = Instant::now() - Duration::from_secs(60);
+        let (_, filename) = state.take_pending_flush().unwrap();
+        assert_eq!(filename, "106_Nabor.toml");
+        assert_eq!(state.current_stem.as_deref(), Some("106_Nabor"));
+
+        state.data.profil.social_username = Some("Nabor".to_string());
+        state.dirty = true;
+        state.last_flush = Instant::now() - Duration::from_secs(60);
+        let (_, filename) = state.take_pending_flush().unwrap();
+        assert_eq!(filename, "106_Nabor.toml");
+    }
+
+    #[test]
+    fn flush_waits_for_non_empty_name_without_stem() {
+        let mut state = empty_state();
+        state.data.profil.server_instance_id = Some(106);
+        state.data.profil.social_username = Some(String::new());
+        state.dirty = true;
+        state.last_flush = Instant::now() - Duration::from_secs(60);
+
+        assert!(state.take_pending_flush().is_none());
+        assert!(state.dirty);
+        assert!(state.current_stem.is_none());
+    }
+
     // -- Serialization --
 
     #[test]
@@ -1322,6 +1396,63 @@ mod tests {
         assert_eq!(parsed.cache["DownloadCacheHistoryV2"], toml::Value::String("cache data".into()));
         assert_eq!(parsed.factions["federation_pips_hide_time"], "42");
         assert_eq!(parsed.factions["klingon_pips_hide_time"], "7");
+    }
+
+    // -- Credentials --
+
+    const CREDENTIAL_KEYS: &[&str] = &[
+        "accounts/3/master_id",
+        "accounts/3/adhoc_username",
+        "accounts/3/adhoc_password",
+        "accounts/3/scopely_id/username",
+        "accounts/3/scopely_id/password",
+        "saccounts/3/adhoc_username",
+        "saccounts/3/adhoc_password",
+        "saccounts/3/scopely_id/username",
+        "saccounts/3/scopely_id/password",
+        "accounts/3/login/username",
+        "accounts/3/login/password",
+        "saccounts/3/login/username",
+        "saccounts/3/login/password",
+    ];
+
+    const PLAIN_AUTH_KEYS: &[&str] =
+        &["selected_authentication", "accounts/3/primary_source", "accounts/3/sources_list"];
+
+    #[test]
+    fn credentials_are_masked_in_debug_output() {
+        let mut state = empty_state();
+        for (i, key) in CREDENTIAL_KEYS.iter().enumerate() {
+            assert!(state.put(key, &format!("credential-{i}")));
+        }
+        for (i, key) in PLAIN_AUTH_KEYS.iter().enumerate() {
+            assert!(state.put(key, &format!("plain-{i}")));
+        }
+
+        let debug = format!("{:?}", state.data);
+        assert!(!debug.contains("credential-"));
+        for i in 0..PLAIN_AUTH_KEYS.len() {
+            assert!(debug.contains(&format!("plain-{i}")));
+        }
+    }
+
+    #[test]
+    fn credentials_are_stored_and_serialized_raw() {
+        let mut state = empty_state();
+        state.put("accounts/3/adhoc_password", "credential");
+        assert!(!state.put("accounts/3/adhoc_password", "credential"));
+        assert_eq!(state.get("accounts/3/adhoc_password"), Some("credential"));
+
+        let serialized = toml::to_string_pretty(&state.data).unwrap();
+        let parsed: ProfileData = toml::from_str(&serialized).unwrap();
+        assert_eq!(secret_str(&parsed.auth.adhoc_password), Some("credential"));
+    }
+
+    #[test]
+    fn secret_key_classification() {
+        assert!(CREDENTIAL_KEYS.iter().all(|key| is_secret_key(key)));
+        assert!(!PLAIN_AUTH_KEYS.iter().any(|key| is_secret_key(key)));
+        assert!(!is_secret_key("social_username"));
     }
 
     // -- Two-phase routing (can_route) --

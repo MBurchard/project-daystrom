@@ -48,7 +48,6 @@ pub const FEATURES: &[&str] = &[
 pub const ASSEMBLY_CSHARP: &[&str] = &["Assembly-CSharp"];
 pub const PRIME_ASSEMBLIES: &[&str] =
     &["Digit.Client.PrimeLib.Runtime", "Assembly-CSharp", "Assembly-CSharp-firstpass"];
-pub const PRIME_RUNTIME: &[&str] = &["Digit.Client.PrimeLib.Runtime"];
 pub const UNITY_CORE: &[&str] = &["UnityEngine.CoreModule"];
 pub const UNITY_UI: &[&str] = &["UnityEngine.UI"];
 pub const UNITY_INPUT_LEGACY: &[&str] = &["UnityEngine.InputLegacyModule"];
@@ -1083,12 +1082,12 @@ pub const SYMBOLS: &[SymbolSpec] = &[
     ),
     method(
         CHAT_FRAME,
-        PRIME_RUNTIME,
-        "Digit.PrimePlatform.Services",
-        "ChatService",
-        &["HandleMessageReceived"],
+        ASSEMBLY_CSHARP,
+        "Digit.Prime.Chat",
+        "ChatManager",
+        &["LocalAllianceSyncedEventHandler"],
         "void",
-        &["Message"],
+        &["AllianceProfile"],
         false,
         Requirement::Required,
     ),
