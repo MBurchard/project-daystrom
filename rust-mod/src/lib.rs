@@ -21,6 +21,7 @@ mod settings;
 // Must be compiled in so the linker sees the exported symbols from version.def.
 #[cfg(target_os = "windows")]
 mod proxy;
+mod secret;
 mod throttle;
 #[cfg_attr(test, allow(dead_code))]
 mod ws_client;

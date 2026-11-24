@@ -219,13 +219,13 @@ fn expected_abi_kind(type_name: &str) -> Option<AbiKind> {
         "ulong" => Some(AbiKind::U64),
         "float" => Some(AbiKind::F32),
         "string" => Some(AbiKind::String),
-        "ChangeViewData"
+        "AllianceProfile"
+        | "ChangeViewData"
         | "FleetDeployedData"
         | "FleetPlayerData"
         | "HullSpec"
         | "List<CourseData>"
         | "List<FleetDeployedData>"
-        | "Message"
         | "NodeAddress"
         | "Toast"
         | "UserProfile" => Some(AbiKind::Reference),

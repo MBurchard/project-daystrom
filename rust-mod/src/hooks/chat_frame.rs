@@ -1,14 +1,15 @@
 //! Auto-open chat sidebar on game start.
 //!
-//! Waits for `ChatService.HandleMessageReceived` to settle before detecting that the server has finished delivering
-//! message history. Once no new messages arrive for [`MSG_DEBOUNCE`], the sidebar opens. If no messages arrive
-//! at all, a [`FALLBACK_TIMEOUT`] after `AboutToShow` ensures the sidebar still opens.
+//! Waits for `ChatManager.LocalAllianceSyncedEventHandler` before opening. The alliance sync arrives a few seconds
+//! after the chat preview is shown, and a sidebar opened earlier stays bound to the cached alliance history until the
+//! player switches tabs. Players without an alliance never receive the sync, so [`FALLBACK_TIMEOUT`] after
+//! `AboutToShow` opens the sidebar anyway.
 //!
 //! Hooks:
 //! - `UIFrameManager.OnEnable` captures the manager instance for sidebar resize.
 //! - `ChatPreviewController.AboutToShow` captures the controller for the click simulation.
-//! - `ChatPreviewController.Update` checks the debounce each frame.
-//! - `ChatService.HandleMessageReceived` tracks when the last server message arrived.
+//! - `ChatPreviewController.Update` checks the open conditions each frame.
+//! - `ChatManager.LocalAllianceSyncedEventHandler` marks the alliance chat as ready.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering::Relaxed};
@@ -35,13 +36,9 @@ const TAB_ALLIANCE: i32 = 2;
 /// Intentionally larger than any screen, so the game clamps it to its actual maximum.
 const FALLBACK_WIDTH: f32 = 2000.0;
 
-/// Debounce duration for `HandleMessageReceived`. The sidebar opens once no new messages have arrived for
-/// this long, indicating the server has finished delivering message history.
-const MSG_DEBOUNCE: Duration = Duration::from_millis(500);
-
-/// Fallback timeout after `AboutToShow`. If no `HandleMessageReceived` fires at all (e.g. chat server
-/// unreachable), the sidebar opens after this delay to avoid blocking indefinitely.
-const FALLBACK_TIMEOUT: Duration = Duration::from_secs(3);
+/// Fallback timeout after `AboutToShow`. If the alliance sync never fires (no alliance, chat server unreachable),
+/// the sidebar opens after this delay.
+const FALLBACK_TIMEOUT: Duration = Duration::from_secs(10);
 
 // ---- State ----------------------------------------------------------------
 
@@ -73,14 +70,14 @@ static ORIG_CHAT_SHOW: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 /// Original function pointer for `ChatPreviewController.Update()`.
 static ORIG_CHAT_UPDATE: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 
-/// Original function pointer for `ChatService.HandleMessageReceived(Message)`.
-static ORIG_MSG_RECEIVED: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
+/// Original function pointer for `ChatManager.LocalAllianceSyncedEventHandler(AllianceProfile)`.
+static ORIG_ALLIANCE_SYNCED: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 
 /// Whether restore has been attempted (prevents double restore).
 static RESTORED: AtomicBool = AtomicBool::new(false);
 
-/// Timestamp of the last `HandleMessageReceived` call. Used for debounce detection.
-static LAST_MSG_RECEIVED: Mutex<Option<Instant>> = Mutex::new(None);
+/// Whether `ChatManager.LocalAllianceSyncedEventHandler` has fired since game start.
+static ALLIANCE_SYNCED: AtomicBool = AtomicBool::new(false);
 
 /// The instant when `AboutToShow` first fired. Used as [`FALLBACK_TIMEOUT`] baseline.
 static ABOUT_TO_SHOW_TIME: Mutex<Option<Instant>> = Mutex::new(None);
@@ -97,7 +94,7 @@ static HOOK_INFO: HookInfo = HookInfo::new("ChatFrame");
 // ---- Type aliases ---------------------------------------------------------
 
 type VoidFn = unsafe extern "C" fn(*mut Il2CppObject);
-type MsgFn = unsafe extern "C" fn(*mut Il2CppObject, *mut Il2CppObject);
+type ObjectArgFn = unsafe extern "C" fn(*mut Il2CppObject, *mut Il2CppObject, *const MethodInfo);
 
 // ---- Hooks ----------------------------------------------------------------
 
@@ -121,8 +118,8 @@ extern "C" fn hook_mgr_enable(this: *mut Il2CppObject) {
 
 /// Hook for `ChatPreviewController.AboutToShow()`.
 ///
-/// Captures the ChatPreviewController instance. The actual auto-open is triggered by the debounce check in
-/// [`hook_chat_update`] once `HandleMessageReceived` has settled.
+/// Captures the ChatPreviewController instance. The actual auto-open is triggered by [`hook_chat_update`] once the
+/// alliance sync has arrived or [`FALLBACK_TIMEOUT`] has elapsed.
 extern "C" fn hook_chat_about_to_show(this: *mut Il2CppObject) {
     let orig_ptr = ORIG_CHAT_SHOW.load(Relaxed);
     if !orig_ptr.is_null() {
@@ -143,8 +140,8 @@ extern "C" fn hook_chat_about_to_show(this: *mut Il2CppObject) {
 
 /// Hook for `ChatPreviewController.Update()`.
 ///
-/// Runs each frame. Checks the [`MSG_DEBOUNCE`] on `HandleMessageReceived` and triggers the auto-open once
-/// messages have settled. After [`RESTORED`] is set, the check is a single atomic load.
+/// Runs each frame on the main thread and triggers the auto-open once its conditions are met. After [`RESTORED`] is
+/// set, the check is a single atomic load.
 extern "C" fn hook_chat_update(this: *mut Il2CppObject) {
     if !RESTORED.load(Relaxed) {
         HOOK_INFO.run(try_restore);
@@ -157,22 +154,20 @@ extern "C" fn hook_chat_update(this: *mut Il2CppObject) {
     }
 }
 
-/// Hook for `ChatService.HandleMessageReceived(Message)`.
+/// Hook for `ChatManager.LocalAllianceSyncedEventHandler(AllianceProfile)`.
 ///
-/// Updates the debounce timestamp on every call. [`try_restore`] waits until [`MSG_DEBOUNCE`] has elapsed since
-/// the last call, ensuring the server has finished delivering message history.
-extern "C" fn hook_msg_received(this: *mut Il2CppObject, message: *mut Il2CppObject) {
-    let orig_ptr = ORIG_MSG_RECEIVED.load(Relaxed);
+/// Marks the alliance chat as ready. The auto-open itself runs in [`hook_chat_update`], which is guaranteed to be on
+/// the main thread.
+extern "C" fn hook_alliance_synced(this: *mut Il2CppObject, profile: *mut Il2CppObject, method: *const MethodInfo) {
+    let orig_ptr = ORIG_ALLIANCE_SYNCED.load(Relaxed);
     if !orig_ptr.is_null() {
-        let original: MsgFn = unsafe { std::mem::transmute(orig_ptr) };
-        unsafe { original(this, message) };
+        let original: ObjectArgFn = unsafe { std::mem::transmute(orig_ptr) };
+        unsafe { original(this, profile, method) };
     }
 
     HOOK_INFO.run(|| {
-        if !RESTORED.load(Relaxed)
-            && let Ok(mut guard) = LAST_MSG_RECEIVED.lock()
-        {
-            *guard = Some(Instant::now());
+        if !ALLIANCE_SYNCED.swap(true, Relaxed) {
+            debug!(target: "ChatFrame", "Alliance synced (restored={})", RESTORED.load(Relaxed));
         }
     });
 }
@@ -189,8 +184,7 @@ pub(crate) fn on_settings_synced_value(auto_open_sidebar: bool) {
 /// Checks four conditions:
 /// - UIFrameManager instance captured
 /// - ChatPreviewController instance captured
-/// - Message history settled ([`MSG_DEBOUNCE`] elapsed since last `HandleMessageReceived`),
-///   OR [`FALLBACK_TIMEOUT`] elapsed since `AboutToShow` (in case no messages arrive at all)
+/// - Alliance chat synced, OR [`FALLBACK_TIMEOUT`] elapsed since `AboutToShow` (no alliance, no sync)
 /// - auto-open sidebar setting enabled
 ///
 /// On success, triggers `OnSidePanelButtonClicked` to open the chat through the game's normal flow, then calls
@@ -205,17 +199,12 @@ fn try_restore() {
     if FRAME_MGR.load(Relaxed).is_null() {
         return;
     }
-    let debounce_settled = LAST_MSG_RECEIVED
-        .lock()
-        .ok()
-        .and_then(|guard| *guard)
-        .is_some_and(|t| t.elapsed() >= MSG_DEBOUNCE);
     let fallback_expired = ABOUT_TO_SHOW_TIME
         .lock()
         .ok()
         .and_then(|guard| *guard)
         .is_some_and(|t| t.elapsed() >= FALLBACK_TIMEOUT);
-    if !debounce_settled && !fallback_expired {
+    if !ALLIANCE_SYNCED.load(Relaxed) && !fallback_expired {
         return;
     }
     if !AUTO_OPEN_SIDEBAR.load(Relaxed) {
@@ -278,12 +267,33 @@ fn install_hook(api: &Il2CppApi, class: *mut Il2CppClass, name: &str, hook_fn: *
 
 /// Install chat sidebar hooks.
 ///
-/// Hooks `UIFrameManager.OnEnable` to capture the manager instance and resolves `ResizeSideFrame` as a callable
-/// function. On `ChatPreviewController`, hooks `AboutToShow` to capture the instance, hooks `Update` for the
-/// debounce check, and resolves `OnSidePanelButtonClicked`. On `ChatService`, hooks `HandleMessageReceived`
-/// to track when server messages arrive.
+/// Hooks `ChatManager.LocalAllianceSyncedEventHandler` first. Without the sync signal the auto-open would fall back to
+/// the timeout and could bind the sidebar to stale history, so a failure here installs none of the other hooks.
+/// Then hooks `UIFrameManager.OnEnable` to capture the manager instance and resolves `ResizeSideFrame` as a callable
+/// function. On `ChatPreviewController`, hooks `AboutToShow` to capture the instance, hooks `Update` for the open
+/// check, and resolves `OnSidePanelButtonClicked`.
 pub fn install(api: &Il2CppApi) {
     if !compatibility::is_enabled(manifest::CHAT_FRAME) {
+        return;
+    }
+
+    // ---- ChatManager ----
+    let Some(chat_manager_class) = resolver::resolve_class(api, "Assembly-CSharp", "Digit.Prime.Chat", "ChatManager")
+    else {
+        log::warn!(target: "ChatFrame", "ChatManager not found, chat auto-open disabled");
+        return;
+    };
+
+    if !tracker::install_resolved_hook_if_missing(
+        api,
+        chat_manager_class,
+        "LocalAllianceSyncedEventHandler",
+        1,
+        "LocalAllianceSyncedEventHandler",
+        hook_alliance_synced as *const (),
+        &ORIG_ALLIANCE_SYNCED,
+    ) {
+        log::warn!(target: "ChatFrame", "Alliance sync hook unavailable, chat auto-open disabled");
         return;
     }
 
@@ -329,25 +339,4 @@ pub fn install(api: &Il2CppApi) {
     if CLICK_FN.load(Relaxed).is_null() {
         resolver::resolve_method_into(api, chat_class, "OnSidePanelButtonClicked", 0, &CLICK_FN);
     }
-
-    // ---- ChatService (different assembly) ----
-    let Some(chat_service_class) = resolver::resolve_class(
-        api,
-        "Digit.Client.PrimeLib.Runtime",
-        "Digit.PrimePlatform.Services",
-        "ChatService",
-    ) else {
-        log::warn!(target: "ChatFrame", "ChatService not found");
-        return;
-    };
-
-    tracker::install_resolved_hook_if_missing(
-        api,
-        chat_service_class,
-        "HandleMessageReceived",
-        1,
-        "HandleMessageReceived",
-        hook_msg_received as *const (),
-        &ORIG_MSG_RECEIVED,
-    );
 }
