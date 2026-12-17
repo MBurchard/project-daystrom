@@ -4,6 +4,7 @@
     "de": {
       "title": "Das ist neu",
       "changes": [
+        "Der Allianz-Chat öffnet sich erst, wenn die Chatdaten geladen sind, und zeigt keinen veralteten Verlauf mehr",
         "Das Hauptfenster lässt sich unter macOS wieder zuverlässig über das Dock und die Menüleiste öffnen",
         "Fenster außerhalb des sichtbaren Bereichs werden nach einem Monitorwechsel automatisch zurückgeholt",
         "Die Zielauswahl überspringt getarnte und stillstehende feindliche NPCs",
@@ -14,6 +15,7 @@
     "en": {
       "title": "What's new",
       "changes": [
+        "The alliance chat opens only once the chat data has loaded and no longer shows an outdated history",
         "The main window can once again be reliably reopened from the Dock and the menu bar on macOS",
         "Windows outside the visible area are automatically brought back after a monitor change",
         "Target selection skips cloaked and stopped hostile NPCs",
