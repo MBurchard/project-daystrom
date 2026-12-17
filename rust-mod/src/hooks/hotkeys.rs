@@ -751,7 +751,7 @@ fn resolve_binding_conflicts(key_name: &str) {
 
     // Apply user overrides from the profile TOML.
     if let Some(json) = crate::profile_store::get("keybindings")
-        && let Ok(overrides) = serde_json::from_str::<KeybindingsOverride>(&json)
+        && let Ok(overrides) = serde_json::from_str::<KeybindingsOverride>(json.expose())
     {
         for entry in &overrides.bindings {
             if let Some(existing) = effective.get_mut(&entry.id) {
@@ -778,7 +778,7 @@ fn resolve_binding_conflicts(key_name: &str) {
 
     // Keep existing non-conflicting overrides.
     if let Some(json) = crate::profile_store::get("keybindings")
-        && let Ok(existing) = serde_json::from_str::<KeybindingsOverride>(&json)
+        && let Ok(existing) = serde_json::from_str::<KeybindingsOverride>(json.expose())
     {
         for entry in existing.bindings {
             if !conflicts.iter().any(|(id, _)| *id == entry.id) {

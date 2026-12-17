@@ -156,6 +156,7 @@ describe('useSettingsView', () => {
     state.onCargoViewEnabledChange(inputEvent('', true));
     state.onCargoViewTargetChange('show_for_players', inputEvent('', true));
     state.onSliderLimitChange('standard_recruit_max', inputEvent('500'));
+    state.onSliderLimitChange('alliance_donation_max', inputEvent('5000'));
     state.onSliderLimitChange('transporter_pattern_max', inputEvent('500'));
     expect(settings.value.slider_limits.transporter_pattern_max).toBe(TRANSPORTER_PATTERN_MAX);
     state.onSliderLimitChange('transporter_pattern_max', defaultEvent);
@@ -163,6 +164,7 @@ describe('useSettingsView', () => {
     expect(settings.value.cargo_view.enabled).toBe(true);
     expect(settings.value.cargo_view.show_for_players).toBe(true);
     expect(settings.value.slider_limits.standard_recruit_max).toBe(STANDARD_RECRUIT_MAX);
+    expect(settings.value.slider_limits.alliance_donation_max).toBe(5000);
     expect(settings.value.slider_limits.transporter_pattern_max).toBeNull();
     expect((defaultEvent.target as HTMLInputElement).value).toBe(String(GAME_DEFAULT_SLIDER_MAX));
     wrapper.unmount();
