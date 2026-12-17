@@ -20,8 +20,9 @@
     "@mburchard/bit-log": "^2.0.0",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-log": "^2.10.1",
-    "i18next": "^26.3.6",
-    "pinia": "^3.0.4",
+    "@vue/devtools-api": "^8.2.1",
+    "i18next": "^27.2.13",
+    "pinia": "^4.1.1",
     "vue": "^3.5.41"
   },
   "devDependencies": {
@@ -31,7 +32,7 @@
     "@vitest/coverage-v8": "^5.0.5",
     "@vue/test-utils": "^2.4.11",
     "@vue/tsconfig": "^0.9.1",
-    "jsdom": "^29.1.1",
+    "jsdom": "^31.3.0",
     "typescript": "~6.0.3",
     "vite": "^8.2.1",
     "vitest": "^5.0.5",
